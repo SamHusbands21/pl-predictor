@@ -1,49 +1,18 @@
 """
 Fotmob lineups and injury lists for live fixture cards.
 
-Unofficial API — every call is best-effort. A 404 must not fail the pipeline.
+Read from FotMob's public pages (see fotmob_client) — every call is
+best-effort. A failed fetch must not fail the pipeline.
 """
 
 from __future__ import annotations
 
 import logging
 
-import requests
-
+from src.collect import fotmob_client
 from src.features.team_names import canonical_team_name
 
 logger = logging.getLogger(__name__)
-
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-LEAGUE_URLS = (
-    "https://www.fotmob.com/api/leagues",
-    "https://www.fotmob.com/api/data/leagues",
-    "https://data.fotmob.com/api/leagues",
-)
-TEAM_URLS = (
-    "https://www.fotmob.com/api/teams",
-    "https://www.fotmob.com/api/data/teams",
-    "https://data.fotmob.com/api/teams",
-)
-MATCH_URLS = (
-    "https://www.fotmob.com/api/matchDetails",
-    "https://www.fotmob.com/api/data/matchDetails",
-    "https://data.fotmob.com/api/matchDetails",
-)
-
-
-def _get(urls: tuple[str, ...], params: dict) -> dict | None:
-    for url in urls:
-        try:
-            resp = requests.get(url, params=params, headers=HEADERS, timeout=15)
-            if resp.status_code != 200:
-                continue
-            data = resp.json()
-            if isinstance(data, dict) and data:
-                return data
-        except Exception:
-            continue
-    return None
 
 
 def _empty_side() -> dict:
@@ -171,7 +140,7 @@ def attach_squads(fixtures: list[dict]) -> list[dict]:
 
 
 def _attach_squads_inner(fixtures: list[dict]) -> list[dict]:
-    league = _get(LEAGUE_URLS, {"id": 47, "ccode3": "GBR"})
+    league = fotmob_client.league(47)
     team_ids: dict[str, int] = {}
     match_ids: dict[tuple[str, str], int] = {}
     if league:
@@ -214,7 +183,7 @@ def _attach_squads_inner(fixtures: list[dict]) -> list[dict]:
         if not tid:
             injury_cache[team] = []
             return []
-        payload = _get(TEAM_URLS, {"id": tid})
+        payload = fotmob_client.team(tid)
         injury_cache[team] = _parse_injuries(payload)
         return injury_cache[team]
 
@@ -224,7 +193,7 @@ def _attach_squads_inner(fixtures: list[dict]) -> list[dict]:
             home = canonical_team_name(fixture.get("home"))
             away = canonical_team_name(fixture.get("away"))
             mid = match_ids.get((home, away))
-            match_payload = _get(MATCH_URLS, {"matchId": mid}) if mid else None
+            match_payload = fotmob_client.match_details(mid) if mid else None
             h_status, h_xi = _parse_lineup(match_payload, "home")
             a_status, a_xi = _parse_lineup(match_payload, "away")
             fixture = {

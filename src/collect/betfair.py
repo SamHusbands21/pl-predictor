@@ -265,7 +265,7 @@ def get_upcoming_epl_fixtures(days_ahead: int = 30) -> list[dict]:
 
 def get_upcoming_fixtures_fotmob(days_ahead: int = 30) -> list[dict]:
     """
-    Fallback fixture source using the Fotmob public API.
+    Fallback fixture source using Fotmob's public league page.
 
     Returns upcoming EPL fixtures in the same format as get_upcoming_epl_fixtures()
     but without odds (betfair_odds values are None).  Used when Betfair login
@@ -273,22 +273,12 @@ def get_upcoming_fixtures_fotmob(days_ahead: int = 30) -> list[dict]:
 
     Fotmob league ID 47 = Premier League.
     """
-    import requests
+    from src.collect import fotmob_client
 
-
-    try:
-        resp = requests.get(
-            "https://www.fotmob.com/api/leagues",
-            params={"id": 47, "ccode3": "GBR"},
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-            timeout=20,
-        )
-        resp.raise_for_status()
-    except Exception as exc:
-        logger.error(f"Fotmob API request failed: {exc}")
+    data = fotmob_client.league(47)
+    if not data:
+        logger.error("Fotmob league page unavailable; no fallback fixtures.")
         return []
-
-    data = resp.json()
     all_matches = data.get("fixtures", {}).get("allMatches", [])
 
     now = datetime.now(timezone.utc)
