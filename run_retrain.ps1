@@ -7,10 +7,15 @@
 
 $ErrorActionPreference = "Stop"
 
-$PYTHON   = "C:\Users\Sam\AppData\Local\Programs\Python\Python39\python.exe"
 $PL_DIR   = "C:\Users\Sam\Documents\pl-predictor"
 $SITE_DIR = "C:\Users\Sam\Documents\sam_website"
 $LOG_DIR  = Join-Path $PL_DIR "logs"
+# Python 3.15 venv in the repo (see README > Setup)
+$PYTHON   = Join-Path $PL_DIR ".venv\Scripts\python.exe"
+if (-not (Test-Path $PYTHON)) {
+    Write-Error "Python venv not found at $PYTHON. Run: py -3.15 -m venv .venv; .venv\Scripts\pip install -r requirements.txt"
+    exit 1
+}
 
 New-Item -ItemType Directory -Force -Path $LOG_DIR | Out-Null
 $LOG_FILE = Join-Path $LOG_DIR ("retrain_" + (Get-Date -Format "yyyy-MM-dd") + ".log")
@@ -51,8 +56,8 @@ $ErrorActionPreference = "Stop"
 if ($ec -ne 0) { Log "ERROR: engineer failed"; exit 1 }
 Log "Features done."
 
-# --- Step 4: Retrain models ---
-Log "Step 4/6  Training XGBoost + Random Forest..."
+# --- Step 4: Fit holdout + production from frozen strategy ---
+Log "Step 4/6  Fitting holdout (tune window) and production (all completed seasons)..."
 $ErrorActionPreference = "Continue"
 & $PYTHON -m src.models.train
 $ec = $LASTEXITCODE
@@ -78,6 +83,7 @@ $filesToCopy = @(
     @{ Src = "output\shap_summary.png";        Dst = "data\shap_summary.png" },
     @{ Src = "output\pnl_curve.png";           Dst = "data\pnl_curve.png" },
     @{ Src = "output\threshold_sweep.png";     Dst = "data\threshold_sweep.png" },
+    @{ Src = "output\market_calibration.png";  Dst = "data\market_calibration.png" },
     @{ Src = "output\website_evaluation.json"; Dst = "data\evaluation.json" }
 )
 foreach ($f in $filesToCopy) {
@@ -94,7 +100,13 @@ foreach ($f in $filesToCopy) {
             Copy-Item $src $dst -ErrorAction Stop
             Log "  Copied $($f.Src) -> $($f.Dst)"
         } catch {
-            Log "  WARNING: Could not copy $($f.Src) - $($_.Exception.Message)"
+            # Copy-Item can be denied on files PowerShell can't delete; cmd copy overwrites in place
+            cmd /c copy /Y "$src" "$dst" | Out-Null
+            if ((Get-FileHash $src).Hash -eq (Get-FileHash $dst).Hash) {
+                Log "  Copied $($f.Src) -> $($f.Dst) (cmd copy)"
+            } else {
+                Log "  WARNING: Could not copy $($f.Src) - $($_.Exception.Message)"
+            }
         }
     } else {
         Log "  WARNING: $src not found - skipping"
@@ -102,7 +114,7 @@ foreach ($f in $filesToCopy) {
 }
 
 Set-Location $SITE_DIR
-git add "data\calibration.png" "data\shap_summary.png" "data\pnl_curve.png" "data\threshold_sweep.png" "data\evaluation.json"
+git add "data\calibration.png" "data\shap_summary.png" "data\pnl_curve.png" "data\threshold_sweep.png" "data\market_calibration.png" "data\evaluation.json"
 $siteDiff = git diff --cached --name-only
 if ($siteDiff) {
     git commit -m "chore: update evaluation artefacts [$date]"
@@ -115,7 +127,7 @@ if ($siteDiff) {
 # --- Commit and push updated models + understat data to predictor repo ---
 Set-Location $PL_DIR
 Log "Committing updated models and data to GitHub..."
-git add "models\" "data\raw\understat\"
+git add "models\" "data\raw\understat\" "data\raw\fotmob_xg.json" "models\strategy.json"
 $diff = git diff --cached --name-only
 if ($diff) {
     git commit -m "chore: retrain models and refresh xG data [$date]"

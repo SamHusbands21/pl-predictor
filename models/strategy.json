@@ -1,0 +1,1047 @@
+{
+  "xgb_params": {
+    "colsample_bytree": 0.7,
+    "learning_rate": 0.03,
+    "max_depth": 3,
+    "min_child_weight": 3,
+    "n_estimators": 200,
+    "subsample": 1.0
+  },
+  "rf_params": {
+    "max_depth": null,
+    "max_features": "sqrt",
+    "min_samples_leaf": 10,
+    "n_estimators": 300
+  },
+  "ev_threshold": null,
+  "allowed_outcomes": [],
+  "betting_enabled": false,
+  "tune_sweep": {
+    "window": "tune_oof_cv",
+    "seasons": "2014/15\u20132021/22",
+    "ev": "gross",
+    "all_outcomes": [
+      {
+        "ev_threshold": 1.05,
+        "n_bets": 2465,
+        "flat_roi_pct": -3.28,
+        "flat_pnl": -80.86,
+        "win_rate_pct": 25.8,
+        "kelly_sharpe": -2.133
+      },
+      {
+        "ev_threshold": 1.1,
+        "n_bets": 1945,
+        "flat_roi_pct": -4.81,
+        "flat_pnl": -93.63,
+        "win_rate_pct": 23.3,
+        "kelly_sharpe": -2.189
+      },
+      {
+        "ev_threshold": 1.15,
+        "n_bets": 1543,
+        "flat_roi_pct": -3.38,
+        "flat_pnl": -52.16,
+        "win_rate_pct": 21.8,
+        "kelly_sharpe": -1.908
+      },
+      {
+        "ev_threshold": 1.2,
+        "n_bets": 1259,
+        "flat_roi_pct": -7.31,
+        "flat_pnl": -92.06,
+        "win_rate_pct": 19.2,
+        "kelly_sharpe": -2.218
+      },
+      {
+        "ev_threshold": 1.25,
+        "n_bets": 1048,
+        "flat_roi_pct": -9.77,
+        "flat_pnl": -102.37,
+        "win_rate_pct": 17.2,
+        "kelly_sharpe": -2.43
+      },
+      {
+        "ev_threshold": 1.3,
+        "n_bets": 851,
+        "flat_roi_pct": -13.2,
+        "flat_pnl": -112.32,
+        "win_rate_pct": 15.4,
+        "kelly_sharpe": -2.603
+      },
+      {
+        "ev_threshold": 1.35,
+        "n_bets": 702,
+        "flat_roi_pct": -9.9,
+        "flat_pnl": -69.53,
+        "win_rate_pct": 15.0,
+        "kelly_sharpe": -2.143
+      },
+      {
+        "ev_threshold": 1.4,
+        "n_bets": 593,
+        "flat_roi_pct": -9.42,
+        "flat_pnl": -55.88,
+        "win_rate_pct": 14.2,
+        "kelly_sharpe": -1.974
+      },
+      {
+        "ev_threshold": 1.45,
+        "n_bets": 492,
+        "flat_roi_pct": -23.1,
+        "flat_pnl": -113.67,
+        "win_rate_pct": 11.0,
+        "kelly_sharpe": -2.865
+      },
+      {
+        "ev_threshold": 1.5,
+        "n_bets": 417,
+        "flat_roi_pct": -16.56,
+        "flat_pnl": -69.05,
+        "win_rate_pct": 11.0,
+        "kelly_sharpe": -2.408
+      }
+    ],
+    "home_away_only": [
+      {
+        "ev_threshold": 1.05,
+        "n_bets": 1844,
+        "flat_roi_pct": -1.71,
+        "flat_pnl": -31.59,
+        "win_rate_pct": 27.7,
+        "kelly_sharpe": -1.994
+      },
+      {
+        "ev_threshold": 1.1,
+        "n_bets": 1495,
+        "flat_roi_pct": -4.03,
+        "flat_pnl": -60.2,
+        "win_rate_pct": 24.7,
+        "kelly_sharpe": -2.067
+      },
+      {
+        "ev_threshold": 1.15,
+        "n_bets": 1216,
+        "flat_roi_pct": -2.93,
+        "flat_pnl": -35.6,
+        "win_rate_pct": 22.6,
+        "kelly_sharpe": -1.841
+      },
+      {
+        "ev_threshold": 1.2,
+        "n_bets": 1009,
+        "flat_roi_pct": -5.56,
+        "flat_pnl": -56.15,
+        "win_rate_pct": 20.2,
+        "kelly_sharpe": -1.989
+      },
+      {
+        "ev_threshold": 1.25,
+        "n_bets": 854,
+        "flat_roi_pct": -7.79,
+        "flat_pnl": -66.54,
+        "win_rate_pct": 17.9,
+        "kelly_sharpe": -2.211
+      },
+      {
+        "ev_threshold": 1.3,
+        "n_bets": 701,
+        "flat_roi_pct": -11.92,
+        "flat_pnl": -83.54,
+        "win_rate_pct": 15.8,
+        "kelly_sharpe": -2.478
+      },
+      {
+        "ev_threshold": 1.35,
+        "n_bets": 594,
+        "flat_roi_pct": -9.75,
+        "flat_pnl": -57.92,
+        "win_rate_pct": 15.2,
+        "kelly_sharpe": -2.129
+      },
+      {
+        "ev_threshold": 1.4,
+        "n_bets": 510,
+        "flat_roi_pct": -10.4,
+        "flat_pnl": -53.02,
+        "win_rate_pct": 14.1,
+        "kelly_sharpe": -2.061
+      },
+      {
+        "ev_threshold": 1.45,
+        "n_bets": 429,
+        "flat_roi_pct": -20.12,
+        "flat_pnl": -86.31,
+        "win_rate_pct": 11.4,
+        "kelly_sharpe": -2.696
+      },
+      {
+        "ev_threshold": 1.5,
+        "n_bets": 370,
+        "flat_roi_pct": -13.9,
+        "flat_pnl": -51.44,
+        "win_rate_pct": 11.4,
+        "kelly_sharpe": -2.358
+      }
+    ],
+    "folds": [
+      {
+        "fold": 1,
+        "n_matches": 511,
+        "all_outcomes": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 509,
+            "flat_roi_pct": -7.5,
+            "flat_pnl": -38.2,
+            "win_rate_pct": 28.1,
+            "kelly_sharpe": -2.007
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 421,
+            "flat_roi_pct": -8.14,
+            "flat_pnl": -34.26,
+            "win_rate_pct": 26.1,
+            "kelly_sharpe": -1.959
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 353,
+            "flat_roi_pct": -6.91,
+            "flat_pnl": -24.4,
+            "win_rate_pct": 25.5,
+            "kelly_sharpe": -1.782
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 290,
+            "flat_roi_pct": -16.3,
+            "flat_pnl": -47.26,
+            "win_rate_pct": 21.0,
+            "kelly_sharpe": -2.311
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 236,
+            "flat_roi_pct": -19.14,
+            "flat_pnl": -45.16,
+            "win_rate_pct": 18.2,
+            "kelly_sharpe": -2.592
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 198,
+            "flat_roi_pct": -19.91,
+            "flat_pnl": -39.42,
+            "win_rate_pct": 17.2,
+            "kelly_sharpe": -2.712
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 156,
+            "flat_roi_pct": -23.53,
+            "flat_pnl": -36.7,
+            "win_rate_pct": 15.4,
+            "kelly_sharpe": -2.714
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 135,
+            "flat_roi_pct": -22.78,
+            "flat_pnl": -30.75,
+            "win_rate_pct": 14.1,
+            "kelly_sharpe": -2.765
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 109,
+            "flat_roi_pct": -49.75,
+            "flat_pnl": -54.23,
+            "win_rate_pct": 9.2,
+            "kelly_sharpe": -3.887
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 94,
+            "flat_roi_pct": -44.27,
+            "flat_pnl": -41.61,
+            "win_rate_pct": 9.6,
+            "kelly_sharpe": -3.454
+          }
+        ],
+        "home_away_only": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 417,
+            "flat_roi_pct": -10.5,
+            "flat_pnl": -43.8,
+            "win_rate_pct": 28.5,
+            "kelly_sharpe": -1.907
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 351,
+            "flat_roi_pct": -11.4,
+            "flat_pnl": -40.01,
+            "win_rate_pct": 26.2,
+            "kelly_sharpe": -1.865
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 304,
+            "flat_roi_pct": -9.11,
+            "flat_pnl": -27.7,
+            "win_rate_pct": 25.3,
+            "kelly_sharpe": -1.681
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 253,
+            "flat_roi_pct": -11.07,
+            "flat_pnl": -28.01,
+            "win_rate_pct": 22.5,
+            "kelly_sharpe": -1.847
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 205,
+            "flat_roi_pct": -12.15,
+            "flat_pnl": -24.91,
+            "win_rate_pct": 20.0,
+            "kelly_sharpe": -2.026
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 178,
+            "flat_roi_pct": -12.74,
+            "flat_pnl": -22.67,
+            "win_rate_pct": 18.5,
+            "kelly_sharpe": -2.244
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 143,
+            "flat_roi_pct": -16.57,
+            "flat_pnl": -23.7,
+            "win_rate_pct": 16.8,
+            "kelly_sharpe": -2.225
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 125,
+            "flat_roi_pct": -16.6,
+            "flat_pnl": -20.75,
+            "win_rate_pct": 15.2,
+            "kelly_sharpe": -2.351
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 102,
+            "flat_roi_pct": -46.3,
+            "flat_pnl": -47.23,
+            "win_rate_pct": 9.8,
+            "kelly_sharpe": -3.569
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 88,
+            "flat_roi_pct": -40.47,
+            "flat_pnl": -35.61,
+            "win_rate_pct": 10.2,
+            "kelly_sharpe": -3.166
+          }
+        ]
+      },
+      {
+        "fold": 2,
+        "n_matches": 511,
+        "all_outcomes": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 590,
+            "flat_roi_pct": -9.26,
+            "flat_pnl": -54.63,
+            "win_rate_pct": 21.7,
+            "kelly_sharpe": -0.469
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 501,
+            "flat_roi_pct": -6.99,
+            "flat_pnl": -35.01,
+            "win_rate_pct": 20.4,
+            "kelly_sharpe": -0.467
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 412,
+            "flat_roi_pct": 0.13,
+            "flat_pnl": 0.55,
+            "win_rate_pct": 20.4,
+            "kelly_sharpe": -0.166
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 352,
+            "flat_roi_pct": -1.41,
+            "flat_pnl": -4.95,
+            "win_rate_pct": 18.8,
+            "kelly_sharpe": -0.314
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 300,
+            "flat_roi_pct": 3.88,
+            "flat_pnl": 11.63,
+            "win_rate_pct": 18.7,
+            "kelly_sharpe": -0.142
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 243,
+            "flat_roi_pct": -1.24,
+            "flat_pnl": -3.02,
+            "win_rate_pct": 17.3,
+            "kelly_sharpe": -0.302
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 202,
+            "flat_roi_pct": -1.87,
+            "flat_pnl": -3.78,
+            "win_rate_pct": 15.8,
+            "kelly_sharpe": -0.37
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 171,
+            "flat_roi_pct": -13.82,
+            "flat_pnl": -23.63,
+            "win_rate_pct": 14.0,
+            "kelly_sharpe": -0.538
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 143,
+            "flat_roi_pct": -22.24,
+            "flat_pnl": -31.81,
+            "win_rate_pct": 11.2,
+            "kelly_sharpe": -0.821
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 127,
+            "flat_roi_pct": -18.04,
+            "flat_pnl": -22.91,
+            "win_rate_pct": 11.0,
+            "kelly_sharpe": -0.602
+          }
+        ],
+        "home_away_only": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 400,
+            "flat_roi_pct": -8.57,
+            "flat_pnl": -34.27,
+            "win_rate_pct": 23.5,
+            "kelly_sharpe": -0.424
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 349,
+            "flat_roi_pct": -8.73,
+            "flat_pnl": -30.47,
+            "win_rate_pct": 21.2,
+            "kelly_sharpe": -0.475
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 292,
+            "flat_roi_pct": -1.17,
+            "flat_pnl": -3.41,
+            "win_rate_pct": 20.9,
+            "kelly_sharpe": -0.211
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 252,
+            "flat_roi_pct": -1.87,
+            "flat_pnl": -4.71,
+            "win_rate_pct": 19.0,
+            "kelly_sharpe": -0.342
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 225,
+            "flat_roi_pct": 1.63,
+            "flat_pnl": 3.66,
+            "win_rate_pct": 18.2,
+            "kelly_sharpe": -0.293
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 186,
+            "flat_roi_pct": -3.89,
+            "flat_pnl": -7.24,
+            "win_rate_pct": 16.7,
+            "kelly_sharpe": -0.484
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 161,
+            "flat_roi_pct": -5.23,
+            "flat_pnl": -8.42,
+            "win_rate_pct": 14.9,
+            "kelly_sharpe": -0.568
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 141,
+            "flat_roi_pct": -20.58,
+            "flat_pnl": -29.02,
+            "win_rate_pct": 12.8,
+            "kelly_sharpe": -0.794
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 120,
+            "flat_roi_pct": -26.42,
+            "flat_pnl": -31.7,
+            "win_rate_pct": 10.8,
+            "kelly_sharpe": -0.846
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 110,
+            "flat_roi_pct": -26.18,
+            "flat_pnl": -28.8,
+            "win_rate_pct": 10.0,
+            "kelly_sharpe": -0.863
+          }
+        ]
+      },
+      {
+        "fold": 3,
+        "n_matches": 511,
+        "all_outcomes": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 544,
+            "flat_roi_pct": 1.52,
+            "flat_pnl": 8.26,
+            "win_rate_pct": 24.3,
+            "kelly_sharpe": -0.768
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 416,
+            "flat_roi_pct": -7.71,
+            "flat_pnl": -32.09,
+            "win_rate_pct": 19.0,
+            "kelly_sharpe": -1.002
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 329,
+            "flat_roi_pct": -2.87,
+            "flat_pnl": -9.44,
+            "win_rate_pct": 17.6,
+            "kelly_sharpe": -0.832
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 271,
+            "flat_roi_pct": -3.77,
+            "flat_pnl": -10.21,
+            "win_rate_pct": 15.9,
+            "kelly_sharpe": -0.733
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 239,
+            "flat_roi_pct": -5.74,
+            "flat_pnl": -13.73,
+            "win_rate_pct": 13.8,
+            "kelly_sharpe": -0.905
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 199,
+            "flat_roi_pct": -8.17,
+            "flat_pnl": -16.25,
+            "win_rate_pct": 11.6,
+            "kelly_sharpe": -1.025
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 171,
+            "flat_roi_pct": 5.12,
+            "flat_pnl": 8.75,
+            "win_rate_pct": 12.9,
+            "kelly_sharpe": -0.523
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 148,
+            "flat_roi_pct": 9.83,
+            "flat_pnl": 14.55,
+            "win_rate_pct": 12.2,
+            "kelly_sharpe": -0.411
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 126,
+            "flat_roi_pct": 2.86,
+            "flat_pnl": 3.6,
+            "win_rate_pct": 10.3,
+            "kelly_sharpe": -0.584
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 106,
+            "flat_roi_pct": 14.1,
+            "flat_pnl": 14.95,
+            "win_rate_pct": 10.4,
+            "kelly_sharpe": -0.491
+          }
+        ],
+        "home_away_only": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 381,
+            "flat_roi_pct": 12.02,
+            "flat_pnl": 45.81,
+            "win_rate_pct": 27.6,
+            "kelly_sharpe": -0.359
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 297,
+            "flat_roi_pct": 6.5,
+            "flat_pnl": 19.31,
+            "win_rate_pct": 22.6,
+            "kelly_sharpe": -0.524
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 236,
+            "flat_roi_pct": 13.44,
+            "flat_pnl": 31.71,
+            "win_rate_pct": 20.8,
+            "kelly_sharpe": -0.438
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 197,
+            "flat_roi_pct": 10.43,
+            "flat_pnl": 20.54,
+            "win_rate_pct": 18.3,
+            "kelly_sharpe": -0.433
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 175,
+            "flat_roi_pct": 7.73,
+            "flat_pnl": 13.52,
+            "win_rate_pct": 15.4,
+            "kelly_sharpe": -0.67
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 143,
+            "flat_roi_pct": 4.55,
+            "flat_pnl": 6.5,
+            "win_rate_pct": 12.6,
+            "kelly_sharpe": -0.836
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 125,
+            "flat_roi_pct": 17.2,
+            "flat_pnl": 21.5,
+            "win_rate_pct": 13.6,
+            "kelly_sharpe": -0.47
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 110,
+            "flat_roi_pct": 23.0,
+            "flat_pnl": 25.3,
+            "win_rate_pct": 12.7,
+            "kelly_sharpe": -0.358
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 94,
+            "flat_roi_pct": 24.31,
+            "flat_pnl": 22.85,
+            "win_rate_pct": 11.7,
+            "kelly_sharpe": -0.336
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 83,
+            "flat_roi_pct": 37.89,
+            "flat_pnl": 31.45,
+            "win_rate_pct": 12.0,
+            "kelly_sharpe": -0.216
+          }
+        ]
+      },
+      {
+        "fold": 4,
+        "n_matches": 511,
+        "all_outcomes": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 430,
+            "flat_roi_pct": 13.3,
+            "flat_pnl": 57.17,
+            "win_rate_pct": 31.6,
+            "kelly_sharpe": -0.042
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 313,
+            "flat_roi_pct": 23.12,
+            "flat_pnl": 72.38,
+            "win_rate_pct": 31.0,
+            "kelly_sharpe": -0.034
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 230,
+            "flat_roi_pct": 13.07,
+            "flat_pnl": 30.07,
+            "win_rate_pct": 26.1,
+            "kelly_sharpe": -0.408
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 175,
+            "flat_roi_pct": 12.55,
+            "flat_pnl": 21.97,
+            "win_rate_pct": 24.0,
+            "kelly_sharpe": -0.553
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 136,
+            "flat_roi_pct": -6.22,
+            "flat_pnl": -8.46,
+            "win_rate_pct": 19.1,
+            "kelly_sharpe": -1.043
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 106,
+            "flat_roi_pct": -18.57,
+            "flat_pnl": -19.68,
+            "win_rate_pct": 15.1,
+            "kelly_sharpe": -1.154
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 85,
+            "flat_roi_pct": -17.53,
+            "flat_pnl": -14.9,
+            "win_rate_pct": 15.3,
+            "kelly_sharpe": -0.717
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 66,
+            "flat_roi_pct": 0.91,
+            "flat_pnl": 0.6,
+            "win_rate_pct": 18.2,
+            "kelly_sharpe": -0.161
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 51,
+            "flat_roi_pct": -35.25,
+            "flat_pnl": -17.98,
+            "win_rate_pct": 11.8,
+            "kelly_sharpe": -1.01
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 43,
+            "flat_roi_pct": -35.42,
+            "flat_pnl": -15.23,
+            "win_rate_pct": 11.6,
+            "kelly_sharpe": -0.966
+          }
+        ],
+        "home_away_only": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 317,
+            "flat_roi_pct": 10.97,
+            "flat_pnl": 34.76,
+            "win_rate_pct": 33.4,
+            "kelly_sharpe": -0.344
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 242,
+            "flat_roi_pct": 19.46,
+            "flat_pnl": 47.1,
+            "win_rate_pct": 31.8,
+            "kelly_sharpe": -0.329
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 186,
+            "flat_roi_pct": 5.25,
+            "flat_pnl": 9.77,
+            "win_rate_pct": 25.8,
+            "kelly_sharpe": -0.669
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 147,
+            "flat_roi_pct": 3.11,
+            "flat_pnl": 4.57,
+            "win_rate_pct": 23.8,
+            "kelly_sharpe": -0.686
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 117,
+            "flat_roi_pct": -14.67,
+            "flat_pnl": -17.16,
+            "win_rate_pct": 18.8,
+            "kelly_sharpe": -1.135
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 92,
+            "flat_roi_pct": -31.72,
+            "flat_pnl": -29.18,
+            "win_rate_pct": 14.1,
+            "kelly_sharpe": -1.266
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 78,
+            "flat_roi_pct": -32.56,
+            "flat_pnl": -25.4,
+            "win_rate_pct": 14.1,
+            "kelly_sharpe": -0.874
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 61,
+            "flat_roi_pct": -19.51,
+            "flat_pnl": -11.9,
+            "win_rate_pct": 16.4,
+            "kelly_sharpe": -0.397
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 50,
+            "flat_roi_pct": -33.96,
+            "flat_pnl": -16.98,
+            "win_rate_pct": 12.0,
+            "kelly_sharpe": -0.974
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 42,
+            "flat_roi_pct": -33.88,
+            "flat_pnl": -14.23,
+            "win_rate_pct": 11.9,
+            "kelly_sharpe": -0.928
+          }
+        ]
+      },
+      {
+        "fold": 5,
+        "n_matches": 511,
+        "all_outcomes": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 392,
+            "flat_roi_pct": -13.64,
+            "flat_pnl": -53.46,
+            "win_rate_pct": 24.7,
+            "kelly_sharpe": -1.63
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 294,
+            "flat_roi_pct": -21.99,
+            "flat_pnl": -64.65,
+            "win_rate_pct": 22.4,
+            "kelly_sharpe": -1.567
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 219,
+            "flat_roi_pct": -22.35,
+            "flat_pnl": -48.94,
+            "win_rate_pct": 20.1,
+            "kelly_sharpe": -1.289
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 171,
+            "flat_roi_pct": -30.18,
+            "flat_pnl": -51.61,
+            "win_rate_pct": 17.5,
+            "kelly_sharpe": -1.282
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 137,
+            "flat_roi_pct": -34.05,
+            "flat_pnl": -46.65,
+            "win_rate_pct": 16.1,
+            "kelly_sharpe": -1.121
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 105,
+            "flat_roi_pct": -32.33,
+            "flat_pnl": -33.95,
+            "win_rate_pct": 15.2,
+            "kelly_sharpe": -0.951
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 88,
+            "flat_roi_pct": -26.02,
+            "flat_pnl": -22.9,
+            "win_rate_pct": 15.9,
+            "kelly_sharpe": -0.782
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 73,
+            "flat_roi_pct": -22.81,
+            "flat_pnl": -16.65,
+            "win_rate_pct": 15.1,
+            "kelly_sharpe": -0.734
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 63,
+            "flat_roi_pct": -21.03,
+            "flat_pnl": -13.25,
+            "win_rate_pct": 14.3,
+            "kelly_sharpe": -0.753
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 47,
+            "flat_roi_pct": -9.04,
+            "flat_pnl": -4.25,
+            "win_rate_pct": 14.9,
+            "kelly_sharpe": -0.459
+          }
+        ],
+        "home_away_only": [
+          {
+            "ev_threshold": 1.05,
+            "n_bets": 329,
+            "flat_roi_pct": -10.36,
+            "flat_pnl": -34.09,
+            "win_rate_pct": 26.1,
+            "kelly_sharpe": -1.496
+          },
+          {
+            "ev_threshold": 1.1,
+            "n_bets": 256,
+            "flat_roi_pct": -21.93,
+            "flat_pnl": -56.13,
+            "win_rate_pct": 23.0,
+            "kelly_sharpe": -1.498
+          },
+          {
+            "ev_threshold": 1.15,
+            "n_bets": 198,
+            "flat_roi_pct": -23.22,
+            "flat_pnl": -45.97,
+            "win_rate_pct": 20.2,
+            "kelly_sharpe": -1.257
+          },
+          {
+            "ev_threshold": 1.2,
+            "n_bets": 160,
+            "flat_roi_pct": -30.34,
+            "flat_pnl": -48.54,
+            "win_rate_pct": 17.5,
+            "kelly_sharpe": -1.279
+          },
+          {
+            "ev_threshold": 1.25,
+            "n_bets": 132,
+            "flat_roi_pct": -31.55,
+            "flat_pnl": -41.65,
+            "win_rate_pct": 16.7,
+            "kelly_sharpe": -1.021
+          },
+          {
+            "ev_threshold": 1.3,
+            "n_bets": 102,
+            "flat_roi_pct": -30.34,
+            "flat_pnl": -30.95,
+            "win_rate_pct": 15.7,
+            "kelly_sharpe": -0.873
+          },
+          {
+            "ev_threshold": 1.35,
+            "n_bets": 87,
+            "flat_roi_pct": -25.17,
+            "flat_pnl": -21.9,
+            "win_rate_pct": 16.1,
+            "kelly_sharpe": -0.756
+          },
+          {
+            "ev_threshold": 1.4,
+            "n_bets": 73,
+            "flat_roi_pct": -22.81,
+            "flat_pnl": -16.65,
+            "win_rate_pct": 15.1,
+            "kelly_sharpe": -0.734
+          },
+          {
+            "ev_threshold": 1.45,
+            "n_bets": 63,
+            "flat_roi_pct": -21.03,
+            "flat_pnl": -13.25,
+            "win_rate_pct": 14.3,
+            "kelly_sharpe": -0.753
+          },
+          {
+            "ev_threshold": 1.5,
+            "n_bets": 47,
+            "flat_roi_pct": -9.04,
+            "flat_pnl": -4.25,
+            "win_rate_pct": 14.9,
+            "kelly_sharpe": -0.459
+          }
+        ]
+      }
+    ],
+    "selected": {
+      "betting_enabled": false,
+      "ev_threshold": null,
+      "allowed_outcomes": [],
+      "cell": {
+        "n_bets": 0,
+        "flat_roi_pct": null
+      }
+    }
+  },
+  "poisson_weight": 0.4,
+  "poisson_mu": 1.349,
+  "poisson_home_adv": 1.2441,
+  "poisson_rho": -0.03,
+  "poisson_oof_log_loss": 0.9768,
+  "tune_seasons": "2014/15\u20132021/22",
+  "eval_seasons": "2022/23\u20132025/26",
+  "production_seasons": "2014/15\u20132025/26"
+}

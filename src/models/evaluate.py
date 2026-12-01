@@ -11,11 +11,11 @@ Classification metrics:
   - Calibration reliability diagram (saved as PNG)
 
 Profitability metrics (using historical Betfair / Bet365 odds):
-  - Value bets identified when model_prob × decimal_odds > 1.05
-  - Flat staking: 1 unit per bet, ROI and total P&L
-  - Kelly staking: fraction = (p × odds − 1) / (odds − 1), capped at 0.25
-  - Sharpe ratio of bet-level returns
-  - Compared against naive strategies
+  - Weekly top 2–3 Home/Away picks by gross EV on the holdout window
+  - Flat staking: 1 unit per bet, ROI and total P&L (ignores commission)
+  - Compared against a naive always-favourite baseline
+
+Uses the holdout model (tune window only). The live site uses the production refit.
 
 Feature importance:
   - SHAP TreeExplainer on XGBoost model (saved as PNG)
@@ -49,14 +49,20 @@ from sklearn.metrics import (
 
 from src.features.display_names import FEATURE_DISPLAY_NAMES
 from src.features.engineer import MODEL_FEATURES
-from src.models.train import TEST_SEASONS, _load_features, _split, _ensemble_proba
+from src.models.config import (
+    completed_seasons,
+    eval_seasons,
+    format_season_range,
+    load_strategy,
+    tune_seasons,
+)
+from src.models.poisson_xg import proba_from_features
+from src.models.train import _ensemble_proba, _load_features, _split
+from src.models.value_bets import threshold_sweep, value_bets, weekly_ha_picks
 
 logger = logging.getLogger(__name__)
 
 OUTPUT_DIR = Path(__file__).parents[2] / "output"
-EV_THRESHOLD = 1.25          # bet when model_prob × odds > this
-ALLOWED_OUTCOMES = {"home", "away"}  # draw excluded — near-zero recall destroys ROI
-MAX_KELLY = 0.25             # cap Kelly fraction
 
 DISPLAY_NAMES = [FEATURE_DISPLAY_NAMES.get(f, f) for f in MODEL_FEATURES]
 
@@ -81,7 +87,7 @@ def _calibration_diagram(
     """Save reliability (calibration) diagram for each outcome class."""
     labels = ["Home win", "Draw", "Away win"]
     fig, axes = plt.subplots(1, 3, figsize=(15, 5))
-    fig.suptitle("Calibration Reliability Diagrams (Test Set)", fontsize=13)
+    fig.suptitle("Calibration Reliability Diagrams (Eval Window)", fontsize=13)
 
     for cls, (ax, label) in enumerate(zip(axes, labels)):
         binary_true = (y_true == cls).astype(float)
@@ -160,47 +166,72 @@ def _shap_summary_plot(
     logger.info(f"SHAP summary plot saved to {path}")
 
 
+def _market_calibration_plot(
+    proba: np.ndarray,
+    odds_h: np.ndarray,
+    odds_a: np.ndarray,
+    y: np.ndarray,
+    save_path: Path | None = None,
+) -> dict:
+    """Scatter model p vs implied 1/odds for home and away on the eval window."""
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+    series = [
+        (axes[0], proba[:, 0], odds_h, (y == 0).astype(float), "Home"),
+        (axes[1], proba[:, 2], odds_a, (y == 2).astype(float), "Away"),
+    ]
+    model_sse = 0.0
+    market_sse = 0.0
+    n = 0
+    for ax, p_model, odds, hit, title in series:
+        implied = np.where(np.asarray(odds, dtype=float) > 1.0, 1.0 / odds, np.nan)
+        mask = np.isfinite(implied) & np.isfinite(p_model)
+        ax.scatter(
+            implied[mask], p_model[mask],
+            alpha=0.22, s=14, color="#6cabdd", edgecolors="none",
+        )
+        ax.plot([0, 1], [0, 1], "k--", alpha=0.5, label="Agreement")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.set_xlabel("Implied 1 / odds")
+        ax.set_ylabel("Model probability")
+        ax.set_title(title)
+        ax.set_aspect("equal", adjustable="box")
+        if mask.sum():
+            yt = hit[mask]
+            pm = p_model[mask]
+            mk = implied[mask]
+            model_sse += float(np.sum((pm - yt) ** 2))
+            market_sse += float(np.sum((mk - yt) ** 2))
+            n += int(mask.sum())
+    fig.suptitle("Model probability vs market implied probability", fontsize=12)
+    fig.tight_layout()
+    path = save_path or OUTPUT_DIR / "market_calibration.png"
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    logger.info(f"Market calibration plot saved to {path}")
+    model_brier = (model_sse / n) if n else None
+    market_brier = (market_sse / n) if n else None
+    return {
+        "n": n,
+        "model_brier": None if model_brier is None else round(model_brier, 4),
+        "market_brier": None if market_brier is None else round(market_brier, 4),
+        "market_better_calibrated": (
+            None if model_brier is None or market_brier is None
+            else bool(market_brier < model_brier)
+        ),
+    }
+
+
 def _value_bets(
     proba: np.ndarray,
     odds_home: np.ndarray,
     odds_draw: np.ndarray,
     odds_away: np.ndarray,
     y_true: np.ndarray,
-    threshold: float = EV_THRESHOLD,
+    threshold: float,
 ) -> pd.DataFrame:
     """Identify value bets and compute flat / Kelly returns per bet."""
-    outcomes = ["home", "draw", "away"]
-    odds_arr = np.stack([odds_home, odds_draw, odds_away], axis=1)
-
-    rows = []
-    for i in range(len(y_true)):
-        for cls, outcome in enumerate(outcomes):
-            p = proba[i, cls]
-            o = odds_arr[i, cls]
-            if np.isnan(o) or o <= 1.0:
-                continue
-            ev = p * o
-            if ev < threshold:
-                continue
-            # Kelly fraction (standard formula, capped)
-            kelly = min(MAX_KELLY, (p * o - 1) / (o - 1))
-            won = int(y_true[i] == cls)
-            flat_return = o - 1 if won else -1.0
-            kelly_return = kelly * (o - 1) if won else -kelly
-
-            rows.append({
-                "match_idx": i,
-                "outcome": outcome,
-                "p_model": round(p, 4),
-                "odds": round(o, 2),
-                "ev": round(ev, 4),
-                "kelly_fraction": round(kelly, 4),
-                "won": won,
-                "flat_return": round(flat_return, 4),
-                "kelly_return": round(kelly_return, 4),
-            })
-
-    return pd.DataFrame(rows)
+    return value_bets(proba, odds_home, odds_draw, odds_away, y_true, threshold=threshold)
 
 
 def _profitability_summary(bets: pd.DataFrame, label: str) -> dict:
@@ -261,50 +292,18 @@ def _threshold_sweep(
     thresholds: list[float] | None = None,
     outcomes: list[str] | None = None,
 ) -> list[dict]:
-    """
-    Compute flat ROI and bet count at each EV threshold.
-
-    Parameters
-    ----------
-    outcomes : None = all three; or e.g. ['home', 'away'] to exclude draws.
-    """
-    if thresholds is None:
-        thresholds = [round(1.00 + i * 0.05, 2) for i in range(1, 11)]  # 1.05 – 1.50
-
-    # Pull every bet that has any EV > 1.0 so we can filter cheaply in the loop
-    all_bets = _value_bets(proba, odds_h, odds_d, odds_a, y_test, threshold=1.0)
-    if outcomes is not None:
-        all_bets = all_bets[all_bets["outcome"].isin(outcomes)]
-
-    rows = []
-    for t in thresholds:
-        bets = all_bets[all_bets["ev"] >= t]
-        if len(bets) == 0:
-            rows.append({"ev_threshold": t, "n_bets": 0,
-                         "flat_roi_pct": None, "flat_pnl": None,
-                         "win_rate_pct": None, "kelly_sharpe": None})
-            continue
-        flat_returns  = bets["flat_return"].values
-        kelly_returns = bets["kelly_return"].values
-        n = len(bets)
-        kelly_sharpe = (
-            kelly_returns.mean() / (kelly_returns.std() + 1e-9) * np.sqrt(n)
-        )
-        rows.append({
-            "ev_threshold":  t,
-            "n_bets":        n,
-            "flat_roi_pct":  round(float(flat_returns.sum() / n * 100), 2),
-            "flat_pnl":      round(float(flat_returns.sum()), 2),
-            "win_rate_pct":  round(float(bets["won"].mean() * 100), 1),
-            "kelly_sharpe":  round(float(kelly_sharpe), 3),
-        })
-    return rows
+    """Compute flat ROI and bet count at each EV threshold."""
+    return threshold_sweep(
+        proba, odds_h, odds_d, odds_a, y_test,
+        thresholds=thresholds, outcomes=outcomes,
+    )
 
 
 def _sweep_plot(
     all_rows: list[dict],
     ha_rows: list[dict],
     save_path: Path,
+    title: str | None = None,
 ) -> None:
     """Two-panel plot: ROI vs threshold and bet volume vs threshold."""
     thresholds = [r["ev_threshold"] for r in all_rows]
@@ -318,8 +317,11 @@ def _sweep_plot(
     n_ha     = _vals(ha_rows,  "n_bets")
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-    fig.suptitle("EV Threshold Sweep — Test Set (2022/23–2024/25)", fontsize=12,
-                 fontweight="bold")
+    fig.suptitle(
+        title or f"EV Threshold Sweep — Tune Window OOF ({format_season_range(tune_seasons())})",
+        fontsize=12,
+        fontweight="bold",
+    )
 
     # --- ROI panel ---
     ax1.axhline(0, color="grey", linestyle="--", linewidth=0.8, alpha=0.6)
@@ -359,13 +361,39 @@ def _pnl_curve_plot(
     bets: pd.DataFrame,
     test_df: pd.DataFrame,
     save_path: Path,
+    ev_threshold: float,
+    allowed_outcomes: list[str],
+    seasons_label: str,
 ) -> None:
     """
     Plot cumulative flat P&L over time for the filtered strategy.
     bets rows have match_idx aligned to test_df's integer index.
     """
     if len(bets) == 0:
-        logger.warning("No bets for P&L curve — skipping plot.")
+        fig, ax = plt.subplots(figsize=(10, 4))
+        ax.axhline(0, color="grey", linestyle="--", linewidth=0.8, alpha=0.6)
+        ax.text(
+            0.5, 0.5,
+            "No weekly Home/Away picks on this window",
+            ha="center", va="center", fontsize=11, color="#64748b",
+            transform=ax.transAxes,
+        )
+        ax.set_xlabel("Bet number (chronological)", fontsize=9)
+        ax.set_ylabel("Cumulative flat P&L (units)", fontsize=9)
+        ax.set_title(
+            f"Cumulative P&L — weekly picks (eval {seasons_label})",
+            fontsize=10,
+            fontweight="bold",
+        )
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        plt.tight_layout()
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(save_path, dpi=120, bbox_inches="tight", facecolor="white")
+        plt.close()
+        logger.info(f"Empty P&L curve saved to {save_path}")
         return
 
     # Attach date to each bet via match_idx
@@ -402,7 +430,7 @@ def _pnl_curve_plot(
     ax.set_xlabel("Bet number (chronological)", fontsize=9)
     ax.set_ylabel("Cumulative flat P&L (units)", fontsize=9)
     ax.set_title(
-        f"Cumulative P&L — EV > {EV_THRESHOLD}, Home & Away only (test set 2022/23–2024/25)",
+        f"Cumulative P&L — weekly top 2–3 Home/Away (eval {seasons_label}, no commission)",
         fontsize=10,
         fontweight="bold",
     )
@@ -422,14 +450,34 @@ def run_evaluation(
     rf_model,
     test_df: pd.DataFrame,
 ) -> dict:
-    """Full evaluation on the test set. Returns a results dict."""
+    """Full evaluation on the holdout model / eval window. Returns a results dict."""
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    strategy = load_strategy()
+    betting_enabled = bool(strategy.get("betting_enabled"))
+    raw_thr = strategy.get("ev_threshold")
+    try:
+        ev_threshold = float(raw_thr) if raw_thr is not None else None
+    except (TypeError, ValueError):
+        ev_threshold = None
+    allowed_outcomes = set(strategy.get("allowed_outcomes") or [])
+    eval_label = format_season_range(eval_seasons())
 
     test_df = test_df.sort_values("date").reset_index(drop=True)
     X_test = test_df[MODEL_FEATURES].fillna(0).values
     y_test = test_df["target"].values
 
-    proba = _ensemble_proba(xgb_model, rf_model, X_test)
+    mu = strategy.get("poisson_mu")
+    home_adv = strategy.get("poisson_home_adv")
+    poisson_w = strategy.get("poisson_weight") or 0.0
+    poisson = None
+    poisson_rho = float(strategy.get("poisson_rho") or 0.0)
+    if mu and home_adv and poisson_w:
+        poisson = proba_from_features(
+            test_df, float(mu), float(home_adv), rho=poisson_rho
+        )
+    proba = _ensemble_proba(
+        xgb_model, rf_model, X_test, poisson=poisson, weight=poisson_w
+    )
 
     # --- Classification metrics ---
     ll      = log_loss(y_test, proba)
@@ -454,50 +502,57 @@ def run_evaluation(
     _calibration_diagram(y_test, proba, save_path=OUTPUT_DIR / "calibration.png")
     _shap_summary_plot(xgb_model, X_test, save_path=OUTPUT_DIR / "shap_summary.png")
 
-    # --- Profitability (deployed strategy: EV > EV_THRESHOLD, ALLOWED_OUTCOMES only) ---
+    # --- Profitability (same weekly top 2–3 Home/Away rule as live) ---
     odds_h = test_df["odds_home"].values.astype(float)
     odds_d = test_df["odds_draw"].values.astype(float)
     odds_a = test_df["odds_away"].values.astype(float)
 
-    model_bets = _value_bets(proba, odds_h, odds_d, odds_a, y_test,
-                             threshold=EV_THRESHOLD)
-    model_bets = model_bets[model_bets["outcome"].isin(ALLOWED_OUTCOMES)]
-    model_summary = _profitability_summary(model_bets, "Model value bets")
+    market_cal = _market_calibration_plot(
+        proba, odds_h, odds_a, y_test,
+        save_path=OUTPUT_DIR / "market_calibration.png",
+    )
+
+    model_bets = weekly_ha_picks(
+        test_df["date"].tolist(), proba, odds_h, odds_a, y_test,
+    )
+    model_summary = _profitability_summary(model_bets, "Weekly Home/Away picks")
+    model_summary["commission"] = "ignored"
     baseline_summary = _naive_baseline_roi(odds_h, odds_d, odds_a, y_test)
 
-    _pnl_curve_plot(model_bets, test_df, OUTPUT_DIR / "pnl_curve.png")
+    _pnl_curve_plot(
+        model_bets, test_df, OUTPUT_DIR / "pnl_curve.png",
+        ev_threshold=0,
+        allowed_outcomes=["home", "away"],
+        seasons_label=eval_label,
+    )
 
-    logger.info(f"\n=== Profitability (EV threshold {EV_THRESHOLD}) ===")
+    logger.info(
+        f"\n=== Profitability "
+        f"(weekly top 2–3 Home/Away, gross, commission ignored) ==="
+    )
     for k, v in model_summary.items():
         logger.info(f"  {k}: {v}")
     logger.info(f"\n=== Baseline ===")
     for k, v in baseline_summary.items():
         logger.info(f"  {k}: {v}")
 
-    # --- Threshold sweep ---
-    sweep_all = _threshold_sweep(proba, odds_h, odds_d, odds_a, y_test)
-    sweep_ha  = _threshold_sweep(proba, odds_h, odds_d, odds_a, y_test,
-                                 outcomes=["home", "away"])
+    # --- Tune-window OOF sweep (selection evidence; not re-run on eval) ---
+    sweep_path = OUTPUT_DIR / "threshold_sweep.json"
+    if sweep_path.exists():
+        with open(sweep_path) as f:
+            sweep_payload = json.load(f)
+        sweep_all = sweep_payload.get("all_outcomes", [])
+        sweep_ha = sweep_payload.get("home_away_only", [])
+    else:
+        sweep_payload = strategy.get("tune_sweep") or {}
+        sweep_all = sweep_payload.get("all_outcomes", [])
+        sweep_ha = sweep_payload.get("home_away_only", [])
 
-    logger.info("\n=== Threshold sweep — All outcomes ===")
-    logger.info(f"  {'EV≥':>6}  {'Bets':>6}  {'ROI%':>8}  {'Sharpe':>8}")
-    for r in sweep_all:
-        roi_str    = f"{r['flat_roi_pct']:+.2f}" if r["flat_roi_pct"] is not None else "  —"
-        sharpe_str = f"{r['kelly_sharpe']:+.3f}" if r["kelly_sharpe"] is not None else "  —"
-        logger.info(f"  {r['ev_threshold']:>6.2f}  {r['n_bets']:>6}  {roi_str:>8}  {sharpe_str:>8}")
-
-    logger.info("\n=== Threshold sweep — Home & Away only ===")
-    logger.info(f"  {'EV≥':>6}  {'Bets':>6}  {'ROI%':>8}  {'Sharpe':>8}")
-    for r in sweep_ha:
-        roi_str    = f"{r['flat_roi_pct']:+.2f}" if r["flat_roi_pct"] is not None else "  —"
-        sharpe_str = f"{r['kelly_sharpe']:+.3f}" if r["kelly_sharpe"] is not None else "  —"
-        logger.info(f"  {r['ev_threshold']:>6.2f}  {r['n_bets']:>6}  {roi_str:>8}  {sharpe_str:>8}")
-
-    _sweep_plot(sweep_all, sweep_ha, OUTPUT_DIR / "threshold_sweep.png")
-
-    with open(OUTPUT_DIR / "threshold_sweep.json", "w") as f:
-        json.dump({"all_outcomes": sweep_all, "home_away_only": sweep_ha}, f, indent=2)
-    logger.info(f"Threshold sweep saved to {OUTPUT_DIR / 'threshold_sweep.json'}")
+    if sweep_all and sweep_ha:
+        _sweep_plot(
+            sweep_all, sweep_ha, OUTPUT_DIR / "threshold_sweep.png",
+            title=f"EV Threshold Sweep — Tune Window OOF ({format_season_range(tune_seasons())})",
+        )
 
     report = {
         "test_set": {
@@ -522,15 +577,31 @@ def run_evaluation(
             "confusion_matrix": cm.tolist(),
         },
         "profitability": {
-            "ev_threshold":     EV_THRESHOLD,
-            "allowed_outcomes": sorted(list(ALLOWED_OUTCOMES)),
+            "rule":             "weekly_top3_home_away",
+            "commission":       "ignored",
+            "betting_enabled":  True,
+            "ev_threshold":     None,
+            "allowed_outcomes": ["away", "home"],
             "model":            model_summary,
             "baseline_favourite": baseline_summary,
         },
         "threshold_sweep": {
+            "window":          "tune_oof",
             "all_outcomes":    sweep_all,
             "home_away_only":  sweep_ha,
         },
+        "windows": {
+            "tune_seasons": format_season_range(tune_seasons()),
+            "eval_seasons": eval_label,
+            "production_seasons": format_season_range(completed_seasons()),
+        },
+        "poisson": {
+            "weight": strategy.get("poisson_weight"),
+            "mu": strategy.get("poisson_mu"),
+            "home_adv": strategy.get("poisson_home_adv"),
+            "rho": strategy.get("poisson_rho"),
+        },
+        "market_calibration": market_cal,
     }
 
     report_path = OUTPUT_DIR / "evaluation_report.json"
@@ -575,18 +646,28 @@ def _write_website_json(report: dict) -> None:
         "accuracy": clf.get("accuracy"),
         "precision": clf.get("precision", {"home": None, "draw": None, "away": None}),
         "recall":    clf.get("recall",    {"home": None, "draw": None, "away": None}),
+        "tune_seasons": report.get("windows", {}).get("tune_seasons"),
+        "production_seasons": report.get("windows", {}).get("production_seasons"),
         "strategy": {
-            "ev_threshold":     report["profitability"]["ev_threshold"],
-            "allowed_outcomes": sorted(list(ALLOWED_OUTCOMES)),
+            "rule":             report["profitability"].get("rule"),
+            "commission":       "ignored",
+            "betting_enabled":  True,
+            "ev_threshold":     None,
+            "allowed_outcomes": report["profitability"]["allowed_outcomes"],
+            "poisson_weight":   (report.get("poisson") or {}).get("weight"),
+            "poisson_rho":      (report.get("poisson") or {}).get("rho"),
         },
         "gambling": {
-            "value_bet_threshold": report["profitability"]["ev_threshold"],
-            "flat_roi_pct": prof.get("flat_roi_pct"),
-            "flat_bets":    prof.get("n_bets"),
-            "flat_pnl":     prof.get("flat_total_pnl"),
-            "kelly_pnl":    prof.get("kelly_total_pnl"),
-            "sharpe_ratio": prof.get("kelly_sharpe"),
+            "rule":            "weekly_top3_home_away",
+            "commission":      "ignored",
+            "flat_roi_pct":    prof.get("flat_roi_pct"),
+            "flat_bets":       prof.get("n_bets"),
+            "flat_pnl":        prof.get("flat_total_pnl"),
+            "win_rate_pct":    prof.get("win_rate_pct"),
+            "kelly_pnl":       prof.get("kelly_total_pnl"),
+            "sharpe_ratio":    prof.get("kelly_sharpe"),
         },
+        "market_calibration": report.get("market_calibration") or {},
     }
 
     path = OUTPUT_DIR / "website_evaluation.json"
@@ -597,9 +678,9 @@ def _write_website_json(report: dict) -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    from src.models.train import load_models, _load_features, _split
+    from src.models.train import _load_features, _split, load_holdout_models
 
-    xgb_model, rf_model = load_models()
+    xgb_model, rf_model = load_holdout_models()
     df = _load_features()
     _, test_df = _split(df)
     run_evaluation(xgb_model, rf_model, test_df)

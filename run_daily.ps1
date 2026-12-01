@@ -4,10 +4,15 @@
 
 $ErrorActionPreference = "Stop"
 
-$PYTHON   = "C:\Users\Sam\AppData\Local\Programs\Python\Python39\python.exe"
 $PL_DIR   = "C:\Users\Sam\Documents\pl-predictor"
 $SITE_DIR = "C:\Users\Sam\Documents\sam_website"
 $LOG_DIR  = Join-Path $PL_DIR "logs"
+# Python 3.15 venv in the repo (see README > Setup)
+$PYTHON   = Join-Path $PL_DIR ".venv\Scripts\python.exe"
+if (-not (Test-Path $PYTHON)) {
+    Write-Error "Python venv not found at $PYTHON. Run: py -3.15 -m venv .venv; .venv\Scripts\pip install -r requirements.txt"
+    exit 1
+}
 
 New-Item -ItemType Directory -Force -Path $LOG_DIR | Out-Null
 $LOG_FILE = Join-Path $LOG_DIR ("pipeline_" + (Get-Date -Format "yyyy-MM-dd") + ".log")
@@ -26,7 +31,12 @@ Set-Location $PL_DIR
 # Run Python with $ErrorActionPreference = Continue so stderr warnings
 # (e.g. scipy/numpy version mismatches) don't abort the script.
 $ErrorActionPreference = "Continue"
-& $PYTHON -m src.pipeline.live
+$env:PYTHONIOENCODING = "utf-8"
+& $PYTHON -m src.pipeline.live 2>&1 | ForEach-Object {
+    $line = "$_"
+    Write-Host $line
+    Add-Content -Path $LOG_FILE -Value ("    " + $line) -Encoding UTF8
+}
 $exitCode = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 if ($exitCode -ne 0) {

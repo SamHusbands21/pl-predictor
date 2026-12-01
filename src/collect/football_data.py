@@ -148,10 +148,29 @@ def download_all(
     return combined
 
 
+def ensure_season(year_start: int) -> pd.DataFrame:
+    """Download/cache one season CSV (used for 2013/14 promotion base)."""
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    code = _season_code(year_start)
+    cache_path = RAW_DIR / f"E0_{code}.csv"
+    if cache_path.exists():
+        return pd.read_csv(cache_path, parse_dates=["Date"])
+    df = _download_season(code)
+    df.to_csv(cache_path, index=False)
+    return df
+
+
 def load_cached() -> pd.DataFrame:
     """Load all cached season CSVs without re-downloading."""
     frames = []
     for path in sorted(RAW_DIR.glob("E0_*.csv")):
+        code = path.stem.split("_")[-1]
+        try:
+            year_start = int("20" + code[:2])
+        except ValueError:
+            continue
+        if year_start < FIRST_SEASON_START:
+            continue
         frames.append(pd.read_csv(path, parse_dates=["Date"]))
     if not frames:
         raise FileNotFoundError(

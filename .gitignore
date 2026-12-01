@@ -26,6 +26,14 @@ data/processed/
 *.crt
 *.key
 *.pem
+# Betfair certs folder: keep everything in it out of git, not just cert files
+certs/*
+!certs/.gitkeep
+!certs/README.md
+!certs/openssl.cnf
+
+# FPL injury snapshots: large (100MB+) and grows daily; back up outside git
+data/raw/fpl/
 
 # Jupyter
 .ipynb_checkpoints/

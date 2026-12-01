@@ -19,6 +19,8 @@ Outputs a parquet file at data/processed/features.parquet with columns:
   away_ppg_5, away_ppg_10
   home_xgf_5, home_xga_5        # rolling xG for/against last 5 matches
   away_xgf_5, away_xga_5
+  home_xgf_10, home_xga_10      # rolling xG for/against last 10 (trees + Poisson)
+  away_xgf_10, away_xga_10
   home_gf_5, home_ga_5          # rolling goals for/against last 5
   away_gf_5, away_ga_5
 
@@ -28,11 +30,11 @@ Outputs a parquet file at data/processed/features.parquet with columns:
   --- head-to-head ---
   h2h_home_win_rate             # home team win rate in last 5 H2H meetings
 
-  --- flags ---
-  home_advantage                # always 1 (explicit feature for tree models)
-
   --- target ---
   target                        # 0=Home win, 1=Draw, 2=Away win
+
+  --- scorelines (Dixon–Coles fit only, NOT fed to trees) ---
+  fthg, ftag
 
   --- odds (kept for evaluation only, NOT fed to model) ---
   odds_home, odds_draw, odds_away
@@ -54,27 +56,107 @@ logger = logging.getLogger(__name__)
 PROCESSED_DIR = Path(__file__).parents[2] / "data" / "processed"
 
 
-def _merge_xg(fd_df: pd.DataFrame, us_df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Left-join understat xG onto football-data matches.
+XG_KEYS = ["date", "home_team", "away_team"]
+XG_ROLL_COLS = ["xgf_5", "xga_5", "xgf_10", "xga_10"]
+DEFAULT_LEAGUE_XG = 1.35
 
-    Merges on (date, home_team, away_team). football-data uses HomeTeam /
-    AwayTeam / Date; understat uses home_team / away_team / date.
-    Unmatched rows get xg_home=0, xg_away=0 (handled gracefully by xG-Elo).
+
+def merge_xg(
+    matches: pd.DataFrame,
+    us_df: pd.DataFrame,
+    extra_xg: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """
+    Attach xg_home / xg_away / xg_source to matches (date, home_team, away_team).
+
+    Understat first, then ``extra_xg`` (FotMob gap-fill). Dates may differ by a
+    day between sources (UTC kickoff vs UK date). Unmatched matches keep NaN —
+    never 0, which would read as a goalless non-performance downstream.
+    """
+    m = matches.drop(
+        columns=[c for c in ("xg_home", "xg_away", "xg_source") if c in matches.columns]
+    ).copy()
+    m["date"] = pd.to_datetime(m["date"]).dt.normalize()
+    m["xg_home"] = np.nan
+    m["xg_away"] = np.nan
+    m["xg_source"] = None
+
+    sources = [(us_df, "understat")]
+    if extra_xg is not None and not extra_xg.empty:
+        sources.append((extra_xg, "fotmob"))
+
+    for src, name in sources:
+        if src is None or src.empty:
+            continue
+        x = src[XG_KEYS + ["xg_home", "xg_away"]].copy()
+        x["date"] = pd.to_datetime(x["date"]).dt.normalize()
+        x = x.dropna(subset=["xg_home", "xg_away"]).drop_duplicates(XG_KEYS)
+        for offset in (0, -1, 1):
+            need = m["xg_home"].isna()
+            if not need.any():
+                break
+            shifted = x.assign(date=x["date"] + pd.Timedelta(days=offset))
+            hit = (
+                m.loc[need, XG_KEYS].reset_index()
+                .merge(shifted, on=XG_KEYS, how="inner")
+                .drop_duplicates("index")
+                .set_index("index")
+            )
+            if hit.empty:
+                continue
+            m.loc[hit.index, "xg_home"] = hit["xg_home"]
+            m.loc[hit.index, "xg_away"] = hit["xg_away"]
+            m.loc[hit.index, "xg_source"] = name
+    return m
+
+
+LEAGUE_MU_WINDOW = 380
+
+
+def league_xg_mu(df: pd.DataFrame) -> pd.Series:
+    """
+    Pre-match league xG per team-match: mean over the previous LEAGUE_MU_WINDOW
+    matches (a season). Tracks the post-2022 rise in xG that a frozen mean misses.
+    """
+    order = pd.to_datetime(df["date"]).sort_values(kind="stable").index
+    per_match = ((df["xg_home"] + df["xg_away"]) / 2.0).loc[order]
+    mu = per_match.shift(1).rolling(LEAGUE_MU_WINDOW, min_periods=50).mean()
+    return mu.fillna(DEFAULT_LEAGUE_XG).reindex(df.index)
+
+
+def current_league_xg_mu(df: pd.DataFrame) -> float:
+    """League xG per team-match over the most recent LEAGUE_MU_WINDOW matches."""
+    recent = df.sort_values("date").tail(LEAGUE_MU_WINDOW)
+    v = float(((recent["xg_home"] + recent["xg_away"]) / 2.0).mean())
+    return v if np.isfinite(v) and v > 0 else DEFAULT_LEAGUE_XG
+
+
+def fotmob_gap_xg(matches: pd.DataFrame, us_df: pd.DataFrame) -> pd.DataFrame | None:
+    """FotMob xG for recent played matches Understat lacks (best-effort)."""
+    from src.collect.fotmob_xg import gap_fill_xg
+
+    dates = pd.to_datetime(matches["date"]).dt.normalize()
+    recent = matches.loc[dates >= dates.max() - pd.Timedelta(days=300), XG_KEYS].copy()
+    recent["date"] = pd.to_datetime(recent["date"]).dt.normalize()
+    try:
+        return gap_fill_xg(recent, us_df)
+    except Exception as exc:
+        logger.warning(f"FotMob xG gap-fill failed ({exc}); missing xG stays NaN.")
+        return None
+
+
+def _merge_xg(
+    fd_df: pd.DataFrame,
+    us_df: pd.DataFrame,
+    extra_xg: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Left-join xG onto football-data matches (HomeTeam / AwayTeam / Date)."""
     fd = fd_df.rename(columns={
         "HomeTeam": "home_team",
         "AwayTeam": "away_team",
         "Date": "date",
     })
-    fd["date"] = pd.to_datetime(fd["date"]).dt.normalize()
-
-    us = us_df[["date", "home_team", "away_team", "xg_home", "xg_away"]].copy()
-    us["date"] = pd.to_datetime(us["date"]).dt.normalize()
-
-    merged = fd.merge(us, on=["date", "home_team", "away_team"], how="left")
-    merged["xg_home"] = merged["xg_home"].fillna(0.0)
-    merged["xg_away"] = merged["xg_away"].fillna(0.0)
+    merged = merge_xg(fd, us_df, extra_xg)
     return merged.sort_values("date").reset_index(drop=True)
 
 
@@ -132,6 +214,8 @@ def _rolling_team_stats(
             "ppg_10": rolling_shifted(grp["points"], 10).values,
             "xgf_5": rolling_shifted(grp["xgf"], 5).values,
             "xga_5": rolling_shifted(grp["xga"], 5).values,
+            "xgf_10": rolling_shifted(grp["xgf"], 10).values,
+            "xga_10": rolling_shifted(grp["xga"], 10).values,
             "gf_5": rolling_shifted(grp["gf"], 5).values,
             "ga_5": rolling_shifted(grp["ga"], 5).values,
             "last_date": grp["date"].shift(1).values,
@@ -155,7 +239,7 @@ def _rolling_team_stats(
         val = row["last_date"].iloc[0]
         return pd.NaT if pd.isna(val) else val
 
-    stat_cols = ["ppg_5", "ppg_10", "xgf_5", "xga_5", "gf_5", "ga_5"]
+    stat_cols = ["ppg_5", "ppg_10", "xgf_5", "xga_5", "xgf_10", "xga_10", "gf_5", "ga_5"]
     for prefix, team_col in [("home", "home_team"), ("away", "away_team")]:
         for col in stat_cols:
             df[f"{prefix}_{col}"] = [
@@ -166,6 +250,16 @@ def _rolling_team_stats(
             get_last_date(row[team_col], row["date"])
             for _, row in df.iterrows()
         ]
+
+    if "league_xg_mu" in df.columns:
+        league_xg = df["league_xg_mu"]
+    else:
+        league_xg = float(pd.to_numeric(long["xgf"], errors="coerce").mean())
+        if not np.isfinite(league_xg):
+            league_xg = DEFAULT_LEAGUE_XG
+    for prefix in ("home", "away"):
+        for col in XG_ROLL_COLS:
+            df[f"{prefix}_{col}"] = df[f"{prefix}_{col}"].fillna(league_xg)
 
     df["home_days_rest"] = (
         df["date"] - pd.to_datetime(df["home_last_date"])
@@ -221,8 +315,24 @@ def build_features(
     Main entry point. Merges data sources, computes all features, returns
     a clean feature DataFrame.
     """
-    logger.info("Merging football-data and understat xG...")
-    df = _merge_xg(fd_df, us_df)
+    from src.features.context import (
+        attach_euro,
+        attach_promoted,
+        attach_rest,
+        build_match_calendar,
+        load_context_tables,
+    )
+    from src.features.pl_history import stitch_understat_pl
+
+    logger.info("Stitching missing Understat PL results into football-data...")
+    fd_df = stitch_understat_pl(fd_df, us_df)
+
+    logger.info("Merging football-data and understat xG (FotMob gap-fill)...")
+    keys = fd_df.rename(columns={"HomeTeam": "home_team", "AwayTeam": "away_team", "Date": "date"})
+    df = _merge_xg(fd_df, us_df, fotmob_gap_xg(keys, us_df))
+    n_missing = int(df["xg_home"].isna().sum())
+    logger.info(f"  xG coverage: {len(df) - n_missing}/{len(df)} matches ({n_missing} missing)")
+    df["league_xg_mu"] = league_xg_mu(df)
 
     logger.info("Computing Elo ratings...")
     elo = EloSystem(k=20, home_advantage=75)
@@ -241,13 +351,23 @@ def build_features(
     logger.info("Computing H2H win rates...")
     df["h2h_home_win_rate"] = _h2h_win_rate(df)
 
+    logger.info("Attaching promotion, rest calendar, Europe, and FPL injuries...")
+    ctx = load_context_tables(force_current=False)
+    calendar = build_match_calendar(df, ctx["europe"], ctx["cups"])
+    df = attach_rest(df, calendar)
+    df = attach_promoted(df, ctx["promo"])
+    df = attach_euro(df, ctx["europe"])
+    from src.collect.fpl import attach_injury_counts
+    df = attach_injury_counts(df)
+
     # Odds
     df[["odds_home", "odds_draw", "odds_away"]] = df.apply(
         lambda r: pd.Series(_best_odds(r)), axis=1
     )
 
-    df["home_advantage"] = 1
     df["target"] = _encode_target(df["FTR"])
+    df["fthg"] = pd.to_numeric(df.get("FTHG"), errors="coerce")
+    df["ftag"] = pd.to_numeric(df.get("FTAG"), errors="coerce")
 
     # Final feature set
     feature_cols = [
@@ -258,12 +378,20 @@ def build_features(
         "away_ppg_5", "away_ppg_10",
         "home_xgf_5", "home_xga_5",
         "away_xgf_5", "away_xga_5",
+        "home_xgf_10", "home_xga_10",
+        "away_xgf_10", "away_xga_10",
+        "xg_home", "xg_away", "league_xg_mu",
         "home_gf_5", "home_ga_5",
         "away_gf_5", "away_ga_5",
         "home_days_rest", "away_days_rest",
         "h2h_home_win_rate",
-        "home_advantage",
+        "home_promoted", "away_promoted",
+        "home_euro_hangover", "away_euro_hangover",
+        "home_euro_days", "away_euro_days",
+        "home_inj_count", "away_inj_count",
+        "home_key_out", "away_key_out",
         "target",
+        "fthg", "ftag",
         "odds_home", "odds_draw", "odds_away",
     ]
     missing = [c for c in feature_cols if c not in df.columns]
@@ -291,11 +419,17 @@ MODEL_FEATURES = [
     "away_ppg_5", "away_ppg_10",
     "home_xgf_5", "home_xga_5",
     "away_xgf_5", "away_xga_5",
+    "home_xgf_10", "home_xga_10",
+    "away_xgf_10", "away_xga_10",
     "home_gf_5", "home_ga_5",
     "away_gf_5", "away_ga_5",
     "home_days_rest", "away_days_rest",
     "h2h_home_win_rate",
-    "home_advantage",
+    "home_promoted", "away_promoted",
+    "home_euro_hangover", "away_euro_hangover",
+    "home_euro_days", "away_euro_days",
+    "home_inj_count", "away_inj_count",
+    "home_key_out", "away_key_out",
 ]
 
 
