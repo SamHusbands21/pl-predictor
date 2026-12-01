@@ -22,12 +22,17 @@ pl-predictor/
 
 ## Setup
 
-1. Create a virtual environment and install dependencies:
+1. Requires **Python 3.15**. Create a `.venv` in the repo root and install the
+   pinned dependencies. `run_daily.ps1` and `run_retrain.ps1` use
+   `.venv\Scripts\python.exe`, so the venv must live at that path:
    ```bash
-   python -m venv .venv
+   py -3.15 -m venv .venv
    .venv\Scripts\activate   # Windows
    pip install -r requirements.txt
    ```
+   Saved models (`models/*.joblib`) are tied to the scikit-learn / xgboost
+   versions that trained them. After changing those pins, run
+   `run_retrain.ps1` before the next daily run.
 
 2. Copy `.env.example` to `.env` and fill in your Betfair credentials:
    ```bash
