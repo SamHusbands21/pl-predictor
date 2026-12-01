@@ -5,6 +5,10 @@ FotMob xG comes from Opta's model (close to Understat's, not identical), so it i
 only used for matches Understat does not have. Data comes from FotMob's public
 pages (see fotmob_client): best-effort.
 
+FotMob xG runs ~9% below Understat's, and the models are trained on Understat
+xG, so gap-filled values are mapped onto Understat's scale (``to_understat_scale``).
+The cache keeps raw FotMob values.
+
 Cache entries are keyed by FotMob match id and carry date/home/away, so when
 FotMob is unreachable the gap-fill still serves previously fetched xG instead
 of leaving those matches without xG.
@@ -26,6 +30,20 @@ logger = logging.getLogger(__name__)
 PL_LEAGUE_ID = 47
 CACHE_PATH = Path(__file__).parents[2] / "data" / "raw" / "fotmob_xg.json"
 COLUMNS = ["date", "home_team", "away_team", "xg_home", "xg_away"]
+
+# Understat xG ~= SLOPE * FotMob xG + INTERCEPT. OLS over 468 PL matches with
+# both sources (all of 2025/26, 2026/27 to 31 Oct 2026; 936 team-match values).
+# corr 0.92. Fit on 2025/26 only and tested on 2026/27, it cut the bias from
+# -0.150 to -0.018 xG per team-match and the MAE from 0.261 to 0.235.
+UNDERSTAT_SLOPE = 1.018
+UNDERSTAT_INTERCEPT = 0.109
+
+
+def to_understat_scale(xg: float) -> float:
+    """Map a FotMob team xG onto Understat's scale (0 stays 0: no shots)."""
+    if xg <= 0:
+        return 0.0
+    return round(UNDERSTAT_SLOPE * xg + UNDERSTAT_INTERCEPT, 3)
 
 
 def _load_cache() -> dict:
@@ -166,13 +184,15 @@ def gap_fill_xg(played: pd.DataFrame, have: pd.DataFrame) -> pd.DataFrame:
             fetched += 1
         rows.append({
             "date": date, "home_team": home, "away_team": away,
-            "xg_home": cache[mid]["xg_home"], "xg_away": cache[mid]["xg_away"],
+            "xg_home": to_understat_scale(cache[mid]["xg_home"]),
+            "xg_away": to_understat_scale(cache[mid]["xg_away"]),
             "xg_source": "fotmob",
         })
     if fetched or backfilled:
         _save_cache(cache)
     logger.info(
         f"  FotMob xG gap-fill: {len(rows)}/{len(missing)} missing matches filled "
-        f"({fetched} newly fetched{'' if live else '; cache only'})"
+        f"({fetched} newly fetched{'' if live else '; cache only'}; "
+        "rescaled to Understat xG)"
     )
     return pd.DataFrame(rows, columns=COLUMNS + ["xg_source"])
