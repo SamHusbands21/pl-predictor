@@ -20,8 +20,10 @@ Usage:
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -59,11 +61,10 @@ class XgEloSystem:
         pre_away = self._get_rating(away_team)
 
         total_xg = xg_home + xg_away
-        if total_xg <= 0:
-            # No xG info — treat as a draw
-            score_home = 0.5
-        else:
-            score_home = xg_home / total_xg
+        if math.isnan(total_xg) or total_xg <= 0:
+            # No xG for this match: leave ratings untouched
+            return pre_home, pre_away
+        score_home = xg_home / total_xg
 
         score_away = 1.0 - score_home
 
@@ -106,8 +107,8 @@ class XgEloSystem:
             home_elo, away_elo = self.process_match(
                 row["home_team"],
                 row["away_team"],
-                float(row.get("xg_home", 0)),
-                float(row.get("xg_away", 0)),
+                float(row.get("xg_home", np.nan)),
+                float(row.get("xg_away", np.nan)),
             )
             pre_home_elos.append(home_elo)
             pre_away_elos.append(away_elo)

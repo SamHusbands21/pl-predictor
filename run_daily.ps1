@@ -26,7 +26,12 @@ Set-Location $PL_DIR
 # Run Python with $ErrorActionPreference = Continue so stderr warnings
 # (e.g. scipy/numpy version mismatches) don't abort the script.
 $ErrorActionPreference = "Continue"
-& $PYTHON -m src.pipeline.live
+$env:PYTHONIOENCODING = "utf-8"
+& $PYTHON -m src.pipeline.live 2>&1 | ForEach-Object {
+    $line = "$_"
+    Write-Host $line
+    Add-Content -Path $LOG_FILE -Value ("    " + $line) -Encoding UTF8
+}
 $exitCode = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 if ($exitCode -ne 0) {

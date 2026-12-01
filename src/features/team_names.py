@@ -20,6 +20,8 @@ TEAM_NAME_ALIASES: dict[str, str] = {
     "Man Utd":              "Man United",
     "Manchester Utd":       "Man United",
     "Manchester United":    "Man United",
+    "Man City":             "Man City",
+    "Manchester City":      "Man City",
     "Nottm Forest":         "Nott'm Forest",
     "Nottingham Forest":    "Nott'm Forest",
     "Nottingham":           "Nott'm Forest",
@@ -51,6 +53,10 @@ TEAM_NAME_ALIASES: dict[str, str] = {
     "Bolton Wanderers":     "Bolton",
     "Queens Park Rangers":  "QPR",
     "Wigan Athletic":       "Wigan",
+    "Sheffield Wednesday":  "Sheffield Weds",
+    "Sunderland AFC":       "Sunderland",
+    "Sunderland A.F.C.":    "Sunderland",
+    "West Bromwich":        "West Brom",
 }
 
 

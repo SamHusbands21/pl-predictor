@@ -74,10 +74,12 @@ python -m src.pipeline.live
 - **xG-ELO**: Elo updated using `xG_home / (xG_home + xG_away)` as the "result" — less noisy than actual outcomes
 - **Features**: ELO deltas, form (rolling PPG over 5/10 games), rolling xG metrics, rest days, H2H
 - **Models**: XGBoost (`multi:softprob`) + calibrated Random Forest, averaged ensemble
-- **Value bets**: Bet when `model_prob × decimal_odds > 1.05`
+- **Value bets**: Live flags from a tune-window walk-forward CV sweep of gross EV (`p × odds`). The threshold is the best mean-fold ROI cell with ROI > 0 (see `models/strategy.json`)
 - **Staking**: Flat (1 unit) and Kelly criterion
 
-## Evaluation (test set: 2022/23–2024/25)
+## Evaluation (holdout model on seasons after 2021/22)
+
+Hyperparameters and the EV threshold are locked on 2014/15–2021/22 (walk-forward validation, never the eval window). Reported metrics use the holdout model on later completed seasons. The live site uses the same hyperparameters refit on all completed seasons.
 
 Metrics reported:
 - Log loss, multi-class Brier score, accuracy

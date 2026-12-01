@@ -38,43 +38,53 @@ from src.collect.understat import download_all as download_us
 from src.features.display_names import FEATURE_DISPLAY_NAMES
 from src.features.elo import EloSystem
 from src.features.xg_elo import XgEloSystem
-from src.features.engineer import MODEL_FEATURES, _rolling_team_stats, _h2h_win_rate
+from src.collect import understat as understat_mod
+from src.features.engineer import (
+    DEFAULT_LEAGUE_XG,
+    LEAGUE_MU_WINDOW,
+    MODEL_FEATURES,
+    XG_ROLL_COLS,
+    current_league_xg_mu,
+    fotmob_gap_xg,
+    merge_xg,
+)
 from src.features.team_names import canonical_team_name
+from src.models.config import load_strategy
+from src.collect.fotmob_squad import attach_squads
+from src.features.context import (
+    build_match_calendar,
+    days_rest_live,
+    euro_days_live,
+    euro_hangover_live,
+    load_context_tables,
+)
+from src.features.pl_history import stitch_understat_pl
+from src.models.poisson_xg import LAMBDA_FLOOR, fixture_payload, guarded_inputs
 from src.models.train import load_models, _ensemble_proba
+from src.models.value_bets import assign_weekly_picks
 
 logger = logging.getLogger(__name__)
 
 OUTPUT_DIR = ROOT / "output"
-EV_THRESHOLD = 1.25          # only flag bets with strong positive expected value
-ALLOWED_OUTCOMES = {"home", "away"}  # draw excluded — model's draw recall is near-zero
-MAX_KELLY = 0.25
 
 OUTCOME_NAMES = ["home", "draw", "away"]
 SHAP_TOP_N = 10
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
+# Fixtures where either team lacks xG for this many of its last 5 matches
+# are kept off the weekly picks.
+XG_STALE_MISSING = 2
 
 
 def _get_current_elo_ratings(
     hist_df: pd.DataFrame,
-    xg_df: pd.DataFrame,
+    hist_xg: pd.DataFrame,
 ) -> tuple[dict[str, float], dict[str, float]]:
-    """Fit Elo and xG-Elo on all historical data and return current ratings."""
+    """Fit Elo on results and xG-Elo on the xG-merged history; return current ratings."""
     elo = EloSystem(k=20, home_advantage=75)
     elo.fit_transform(hist_df)
 
-    # Merge xG for xG-Elo
-    merged = hist_df.rename(columns={
-        "HomeTeam": "home_team", "AwayTeam": "away_team", "Date": "date"
-    })
-    merged["date"] = pd.to_datetime(merged["date"]).dt.normalize()
-    xg_clean = xg_df[["date", "home_team", "away_team", "xg_home", "xg_away"]].copy()
-    xg_clean["date"] = pd.to_datetime(xg_clean["date"]).dt.normalize()
-    merged = merged.merge(xg_clean, on=["date", "home_team", "away_team"], how="left")
-    merged["xg_home"] = merged["xg_home"].fillna(0.0)
-    merged["xg_away"] = merged["xg_away"].fillna(0.0)
-
     xg_elo = XgEloSystem(k=20, home_advantage=75)
-    xg_elo.fit_transform(merged)
+    xg_elo.fit_transform(hist_xg)
 
     return elo.get_current_ratings(), xg_elo.get_current_ratings()
 
@@ -82,24 +92,76 @@ def _get_current_elo_ratings(
 def _prepare_hist_with_xg(
     hist_df: pd.DataFrame,
     xg_df: pd.DataFrame,
+    extra_xg: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """
     Return the historical match table renamed to the engineer.py convention
-    (home_team / away_team / date) and left-joined to understat xG.
-
-    Extracted from the per-fixture path so the merge only runs once per pipeline
-    run rather than once per fixture.
+    (home_team / away_team / date) with xG attached (Understat, then FotMob
+    gap-fill). Missing xG stays NaN.
     """
     hist = hist_df.rename(columns={
         "HomeTeam": "home_team", "AwayTeam": "away_team", "Date": "date"
     }).copy()
-    hist["date"] = pd.to_datetime(hist["date"]).dt.normalize()
-    xg_clean = xg_df[["date", "home_team", "away_team", "xg_home", "xg_away"]].copy()
-    xg_clean["date"] = pd.to_datetime(xg_clean["date"]).dt.normalize()
-    hist = hist.merge(xg_clean, on=["date", "home_team", "away_team"], how="left")
-    hist["xg_home"] = hist.get("xg_home", pd.Series(0.0)).fillna(0.0)
-    hist["xg_away"] = hist.get("xg_away", pd.Series(0.0)).fillna(0.0)
-    return hist
+    hist = merge_xg(hist, xg_df, extra_xg)
+    return hist.sort_values("date").reset_index(drop=True)
+
+
+def _xg_health(hist: pd.DataFrame, understat_ok: bool | None) -> dict:
+    """Current-season xG coverage of played matches."""
+    dates = pd.to_datetime(hist["date"])
+    latest = dates.max()
+    season_start = pd.Timestamp(latest.year if latest.month >= 7 else latest.year - 1, 7, 1)
+    cur = hist.loc[dates >= season_start]
+    have = cur["xg_home"].notna()
+    by_source = cur["xg_source"].value_counts().to_dict() if "xg_source" in cur else {}
+    return {
+        "xg_coverage": round(float(have.mean()), 4) if len(cur) else None,
+        "xg_matches": int(have.sum()),
+        "played_matches": int(len(cur)),
+        "xg_last_date": (
+            pd.Timestamp(cur.loc[have, "date"].max()).strftime("%Y-%m-%d") if have.any() else None
+        ),
+        "last_result_date": latest.strftime("%Y-%m-%d") if pd.notna(latest) else None,
+        "xg_sources": {str(k): int(v) for k, v in by_source.items()},
+        "understat_ok": understat_ok,
+    }
+
+
+def _current_team_form(hist: pd.DataFrame, team: str) -> dict[str, float]:
+    """
+    Rolling form going into the team's next match: means over its last 5 / 10
+    matches at any venue (same definition as _rolling_team_stats, which uses
+    the matches strictly before each fixture). Missing xG is skipped.
+    """
+    h = hist.loc[hist["home_team"] == team]
+    a = hist.loc[hist["away_team"] == team]
+    long = pd.concat([
+        pd.DataFrame({
+            "date": h["date"], "xgf": h["xg_home"], "xga": h["xg_away"],
+            "gf": h["FTHG"], "ga": h["FTAG"],
+            "points": h["FTR"].map({"H": 3.0, "D": 1.0, "A": 0.0}),
+        }),
+        pd.DataFrame({
+            "date": a["date"], "xgf": a["xg_away"], "xga": a["xg_home"],
+            "gf": a["FTAG"], "ga": a["FTHG"],
+            "points": a["FTR"].map({"H": 0.0, "D": 1.0, "A": 3.0}),
+        }),
+    ]).dropna(subset=["points"]).sort_values("date")
+    for c in ("xgf", "xga", "gf", "ga"):
+        long[c] = pd.to_numeric(long[c], errors="coerce")
+    l5, l10 = long.tail(5), long.tail(10)
+    return {
+        "ppg_5": l5["points"].mean(), "ppg_10": l10["points"].mean(),
+        "xgf_5": l5["xgf"].mean(), "xga_5": l5["xga"].mean(),
+        "xgf_10": l10["xgf"].mean(), "xga_10": l10["xga"].mean(),
+        "gf_5": l5["gf"].mean(), "ga_5": l5["ga"].mean(),
+    }
+
+
+def _team_recent_xg_missing(hist: pd.DataFrame, team: str, n: int = 5) -> int:
+    """How many of the team's last n matches have no xG."""
+    rows = hist.loc[(hist["home_team"] == team) | (hist["away_team"] == team)].tail(n)
+    return int(rows["xg_home"].isna().sum())
 
 
 def _as_naive(value) -> pd.Timestamp:
@@ -111,58 +173,8 @@ def _as_naive(value) -> pd.Timestamp:
 
 
 def _append_understat_results(hist_df: pd.DataFrame, xg_df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Append completed Understat matches that are missing from football-data.
-
-    football-data's current-season CSV can lag (or be unpublished at the start
-    of a new season). Understat already has those results with scores, so we
-    map goals → FTHG/FTAG/FTR and stitch them on for Elo, rest days, and form.
-    """
-    if xg_df is None or xg_df.empty:
-        return hist_df
-    if "goals_home" not in xg_df.columns or "goals_away" not in xg_df.columns:
-        return hist_df
-
-    hist = hist_df.copy()
-    hist["Date"] = hist["Date"].map(_as_naive).map(lambda ts: ts.normalize())
-    cutoff = hist["Date"].max()
-    existing = set(zip(
-        hist["Date"],
-        hist["HomeTeam"],
-        hist["AwayTeam"],
-    ))
-
-    extra_rows = []
-    for _, row in xg_df.iterrows():
-        match_date = _as_naive(row["date"]).normalize()
-        # Only fill forward. Older Understat rows can fail the key match
-        # because of team-name drift and would otherwise double-count Elo.
-        if pd.notna(cutoff) and match_date < cutoff:
-            continue
-        key = (match_date, row["home_team"], row["away_team"])
-        if key in existing:
-            continue
-        goals_home, goals_away = row.get("goals_home"), row.get("goals_away")
-        if pd.isna(goals_home) or pd.isna(goals_away):
-            continue
-        goals_home, goals_away = int(goals_home), int(goals_away)
-        result = "H" if goals_home > goals_away else ("A" if goals_away > goals_home else "D")
-        extra_rows.append({
-            "Date": match_date,
-            "HomeTeam": row["home_team"],
-            "AwayTeam": row["away_team"],
-            "FTHG": goals_home,
-            "FTAG": goals_away,
-            "FTR": result,
-        })
-
-    if not extra_rows:
-        return hist
-
-    extra = pd.DataFrame(extra_rows)
-    logger.info(f"  Appended {len(extra)} Understat results missing from football-data.")
-    combined = pd.concat([hist, extra], ignore_index=True)
-    return combined.sort_values("Date").reset_index(drop=True)
+    """Fill any missing PL results from Understat (no global date cutoff)."""
+    return stitch_understat_pl(hist_df, xg_df)
 
 
 def _last_n_matches(hist: pd.DataFrame, team: str, n: int = 5) -> list[dict]:
@@ -213,6 +225,11 @@ def _build_fixture_features(
     xg_elo_ratings: dict[str, float],
     hist: pd.DataFrame,
     hist_with_stats: pd.DataFrame,
+    calendar: pd.DataFrame | None = None,
+    europe_df: pd.DataFrame | None = None,
+    promo: dict | None = None,
+    injuries: dict | None = None,
+    league_xg: float = DEFAULT_LEAGUE_XG,
 ) -> dict[str, float]:
     """
     Build model features for a single upcoming fixture.
@@ -226,13 +243,18 @@ def _build_fixture_features(
     xg_elo_home = xg_elo_ratings.get(home, default_elo)
     xg_elo_away = xg_elo_ratings.get(away, default_elo)
 
+    form = {home: _current_team_form(hist, home), away: _current_team_form(hist, away)}
+
     def last_stat(team_col: str, team: str, stat: str) -> float:
-        rows = hist_with_stats[hist_with_stats[team_col] == team]
-        if rows.empty:
-            return 0.0
-        return float(rows.iloc[-1].get(stat, 0.0) or 0.0)
+        col = stat.split("_", 1)[1]
+        val = form[team].get(col, np.nan)
+        if pd.isna(val):
+            return league_xg if col in XG_ROLL_COLS else 0.0
+        return float(val)
 
     def days_rest(team: str) -> float:
+        if calendar is not None and not getattr(calendar, "empty", True):
+            return days_rest_live(calendar, team, fixture["date"])
         mask = (
             (hist_with_stats["home_team"] == team)
             | (hist_with_stats["away_team"] == team)
@@ -243,6 +265,17 @@ def _build_fixture_features(
         last_date = _as_naive(rows["date"].max())
         fix_date = _as_naive(fixture["date"])
         return min(float((fix_date.normalize() - last_date.normalize()).days), 30.0)
+
+    season_start = _as_naive(fixture["date"])
+    season_key = (
+        f"{season_start.year}/{season_start.year + 1}"
+        if season_start.month >= 7
+        else f"{season_start.year - 1}/{season_start.year}"
+    )
+    promo = promo or {}
+    inj = injuries or {}
+    home_euro = euro_days_live(europe_df, home, fixture["date"]) if europe_df is not None else 14.0
+    away_euro = euro_days_live(europe_df, away, fixture["date"]) if europe_df is not None else 14.0
 
     # H2H win rate from recent meetings (in historical data only)
     h2h_mask = (
@@ -276,6 +309,10 @@ def _build_fixture_features(
         "home_xga_5": last_stat("home_team", home, "home_xga_5"),
         "away_xgf_5": last_stat("away_team", away, "away_xgf_5"),
         "away_xga_5": last_stat("away_team", away, "away_xga_5"),
+        "home_xgf_10": last_stat("home_team", home, "home_xgf_10"),
+        "home_xga_10": last_stat("home_team", home, "home_xga_10"),
+        "away_xgf_10": last_stat("away_team", away, "away_xgf_10"),
+        "away_xga_10": last_stat("away_team", away, "away_xga_10"),
         "home_gf_5": last_stat("home_team", home, "home_gf_5"),
         "home_ga_5": last_stat("home_team", home, "home_ga_5"),
         "away_gf_5": last_stat("away_team", away, "away_gf_5"),
@@ -283,7 +320,22 @@ def _build_fixture_features(
         "home_days_rest": days_rest(home),
         "away_days_rest": days_rest(away),
         "h2h_home_win_rate": h2h_rate,
-        "home_advantage": 1,
+        "home_promoted": 1 if home in promo.get(season_key, set()) else 0,
+        "away_promoted": 1 if away in promo.get(season_key, set()) else 0,
+        "home_euro_days": home_euro,
+        "away_euro_days": away_euro,
+        "home_euro_hangover": (
+            euro_hangover_live(europe_df, home, fixture["date"])
+            if europe_df is not None else 0
+        ),
+        "away_euro_hangover": (
+            euro_hangover_live(europe_df, away, fixture["date"])
+            if europe_df is not None else 0
+        ),
+        "home_inj_count": int((inj.get(home) or {}).get("inj", 0)),
+        "away_inj_count": int((inj.get(away) or {}).get("inj", 0)),
+        "home_key_out": int((inj.get(home) or {}).get("key_out", 0)),
+        "away_key_out": int((inj.get(away) or {}).get("key_out", 0)),
     }
 
 
@@ -323,6 +375,18 @@ def _build_fixture_context(
                 "away": int(round(float(features["away_days_rest"]))),
             },
             "h2h_home_winrate": round(float(features["h2h_home_win_rate"]), 3),
+            "promoted": {
+                "home": int(features.get("home_promoted") or 0),
+                "away": int(features.get("away_promoted") or 0),
+            },
+            "euro_hangover": {
+                "home": int(features.get("home_euro_hangover") or 0),
+                "away": int(features.get("away_euro_hangover") or 0),
+            },
+            "key_out": {
+                "home": int(features.get("home_key_out") or 0),
+                "away": int(features.get("away_key_out") or 0),
+            },
         },
     }
 
@@ -377,33 +441,34 @@ def _shap_contributions(
     return base, contributions
 
 
-def _value_bets_for_fixture(
-    model_probs: dict,
-    betfair_odds: dict,
-) -> list[dict]:
-    """Return list of value bets for a fixture, filtered to ALLOWED_OUTCOMES."""
-    bets = []
-    for outcome in ["home", "draw", "away"]:
-        if outcome not in ALLOWED_OUTCOMES:
-            continue
-        p = model_probs.get(outcome, 0.0)
-        o = betfair_odds.get(outcome)
-        if o is None or o <= 1.0 or p <= 0:
-            continue
-        ev = p * o
-        if ev < EV_THRESHOLD:
-            continue
-        kelly = min(MAX_KELLY, (p * o - 1) / (o - 1))
-        bets.append({
-            "outcome": outcome,
-            "ev": round(ev, 4),
-            "kelly_fraction": round(kelly, 4),
-        })
-    return sorted(bets, key=lambda x: x["ev"], reverse=True)
+def _write_recommendations(
+    fixtures: list[dict],
+    hist_df: pd.DataFrame,
+    strategy: dict,
+    data_health: dict | None = None,
+) -> None:
+    recommended_at = datetime.now(timezone.utc).isoformat()
+    output = {
+        "schema_version": SCHEMA_VERSION,
+        "updated_at": recommended_at,
+        "betting_enabled": True,
+        "data_health": data_health or {},
+        "fixtures": sorted(fixtures, key=lambda x: x["date"]) if fixtures else [],
+    }
+    out_path = OUTPUT_DIR / "recommendations.json"
+    with open(out_path, "w") as f:
+        json.dump(output, f, indent=2, default=str)
+    n_picks = sum(len(f.get("value_bets") or []) for f in fixtures)
+    logger.info(
+        f"\nRecommendations written to {out_path} "
+        f"({n_picks} weekly pick(s))"
+    )
 
 
 def run_pipeline(days_ahead: int = 30) -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    strategy = load_strategy()
+    logger.info("Live picks: top 2–3 Home/Away disagreements per ISO week (gross EV)")
 
     logger.info("Loading historical data...")
     hist_df = download_fd(force_current=True)
@@ -412,17 +477,37 @@ def run_pipeline(days_ahead: int = 30) -> None:
     try:
         xg_df = download_us(force_current=True)
     except Exception as exc:
-        logger.warning(f"Understat xG fetch failed ({exc}); xG-Elo will use zeros.")
+        logger.warning(f"Understat xG fetch failed ({exc}); relying on FotMob gap-fill.")
         xg_df = pd.DataFrame(columns=["date", "home_team", "away_team", "xg_home", "xg_away"])
 
     hist_df = _append_understat_results(hist_df, xg_df)
 
-    logger.info("Building current Elo ratings...")
-    elo_ratings, xg_elo_ratings = _get_current_elo_ratings(hist_df, xg_df)
+    logger.info("Merging xG (Understat, FotMob gap-fill for missing matches)...")
+    keys = hist_df.rename(columns={
+        "HomeTeam": "home_team", "AwayTeam": "away_team", "Date": "date"
+    })
+    extra_xg = fotmob_gap_xg(keys, xg_df)
+    hist = _prepare_hist_with_xg(hist_df, xg_df, extra_xg)
+    data_health = _xg_health(hist, understat_mod.CURRENT_FETCH_OK)
+    level = logging.WARNING if (data_health["xg_coverage"] or 0) < 0.9 else logging.INFO
+    logger.log(
+        level,
+        f"xG health: {data_health['xg_matches']}/{data_health['played_matches']} "
+        f"current-season matches have xG (coverage {data_health['xg_coverage']}), "
+        f"last xG {data_health['xg_last_date']}, sources {data_health['xg_sources']}, "
+        f"understat_ok={data_health['understat_ok']}",
+    )
 
-    logger.info("Preparing rolling team stats (once for all fixtures)...")
-    hist = _prepare_hist_with_xg(hist_df, xg_df)
-    hist_with_stats = _rolling_team_stats(hist)
+    logger.info("Loading cups, UEFA, promotion, and FPL injury context...")
+    ctx = load_context_tables(force_current=True)
+    calendar = build_match_calendar(hist_df, ctx["europe"], ctx["cups"])
+    injuries = ctx["injuries"]
+    promo = ctx["promo"]
+
+    logger.info("Building current Elo ratings...")
+    elo_ratings, xg_elo_ratings = _get_current_elo_ratings(hist_df, hist)
+    league_xg = current_league_xg_mu(hist)
+    logger.info(f"League xG per team-match (last {LEAGUE_MU_WINDOW} matches): {league_xg:.3f}")
 
     logger.info("Loading trained models...")
     xgb_model, rf_model = load_models()
@@ -481,13 +566,7 @@ def run_pipeline(days_ahead: int = 30) -> None:
 
     if not fixtures:
         logger.warning("No upcoming fixtures found. Writing empty recommendations.")
-        output = {
-            "schema_version": SCHEMA_VERSION,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "fixtures": [],
-        }
-        with open(OUTPUT_DIR / "recommendations.json", "w") as f:
-            json.dump(output, f, indent=2)
+        _write_recommendations([], hist_df, strategy, data_health)
         return
 
     logger.info(f"Generating predictions for {len(fixtures)} fixtures...")
@@ -503,10 +582,43 @@ def run_pipeline(days_ahead: int = 30) -> None:
                 "away": canonical_team_name(fixture.get("away")),
             }
             features = _build_fixture_features(
-                fixture, elo_ratings, xg_elo_ratings, hist, hist_with_stats
+                fixture, elo_ratings, xg_elo_ratings, hist, hist,
+                calendar=calendar, europe_df=ctx["europe"],
+                promo=promo, injuries=injuries, league_xg=league_xg,
             )
+            xg_missing = {
+                side: _team_recent_xg_missing(hist, fixture[side])
+                for side in ("home", "away")
+            }
+            xg_stale = max(xg_missing.values()) >= XG_STALE_MISSING
             X = np.array([[features[col] for col in MODEL_FEATURES]])
-            proba = _ensemble_proba(xgb_model, rf_model, X)[0]
+            xg_poisson = None
+            poisson_row = None
+            mu = league_xg
+            home_adv = strategy.get("poisson_home_adv")
+            poisson_w = strategy.get("poisson_weight") or 0.0
+            poisson_rho = float(strategy.get("poisson_rho") or 0.0)
+            if home_adv:
+                rates, substituted = guarded_inputs(features, float(mu))
+                if substituted:
+                    logger.warning(
+                        f"  {fixture['home']} vs {fixture['away']}: Poisson inputs "
+                        f"{substituted} missing/implausible; using goals or league mean"
+                    )
+                xg_poisson = fixture_payload(*rates, float(mu), float(home_adv), rho=poisson_rho)
+                if min(xg_poisson["lambda_home"], xg_poisson["lambda_away"]) <= LAMBDA_FLOOR:
+                    logger.warning(
+                        f"  {fixture['home']} vs {fixture['away']}: Poisson lambda at floor "
+                        f"({xg_poisson['lambda_home']}, {xg_poisson['lambda_away']})"
+                    )
+                poisson_row = np.array([[
+                    xg_poisson["probs"]["home"],
+                    xg_poisson["probs"]["draw"],
+                    xg_poisson["probs"]["away"],
+                ]])
+            proba = _ensemble_proba(
+                xgb_model, rf_model, X, poisson=poisson_row, weight=poisson_w
+            )[0]
 
             model_probs = {
                 "home": round(float(proba[0]), 4),
@@ -515,7 +627,6 @@ def run_pipeline(days_ahead: int = 30) -> None:
             }
 
             betfair_odds = fixture["betfair_odds"]
-            value_bets = _value_bets_for_fixture(model_probs, betfair_odds)
 
             date_val = fixture["date"]
             date_str = date_val.isoformat() if hasattr(date_val, "isoformat") else str(date_val)
@@ -529,8 +640,19 @@ def run_pipeline(days_ahead: int = 30) -> None:
                     k: round(v, 2) if v else None
                     for k, v in betfair_odds.items()
                 },
-                "value_bets": value_bets,
+                "value_bets": [],
+                "data_quality": {
+                    "xg_missing_last5": xg_missing,
+                    "xg_stale": bool(xg_stale),
+                },
             }
+            if xg_stale:
+                logger.warning(
+                    f"  {fixture['home']} vs {fixture['away']}: recent xG missing "
+                    f"{xg_missing}; excluded from weekly picks"
+                )
+            if xg_poisson:
+                record["xg_poisson"] = xg_poisson
 
             # Per-fixture explanation payload (form + match context + SHAP).
             # Wrapped so any failure here doesn't block the core prediction from
@@ -564,24 +686,22 @@ def run_pipeline(days_ahead: int = 30) -> None:
 
             logger.info(
                 f"  {fixture['home']} vs {fixture['away']}: "
-                f"H={model_probs['home']} D={model_probs['draw']} A={model_probs['away']} "
-                f"| {len(value_bets)} value bet(s)"
+                f"H={model_probs['home']} D={model_probs['draw']} A={model_probs['away']}"
             )
 
         except Exception as exc:
             logger.warning(f"  Skipping {fixture.get('home')} vs {fixture.get('away')}: {exc}")
             continue
 
-    output = {
-        "schema_version": SCHEMA_VERSION,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-        "fixtures": sorted(output_fixtures, key=lambda x: x["date"]),
-    }
+    try:
+        output_fixtures = attach_squads(output_fixtures)
+    except Exception as exc:
+        logger.warning(f"Fotmob squad attach failed ({exc})")
 
-    out_path = OUTPUT_DIR / "recommendations.json"
-    with open(out_path, "w") as f:
-        json.dump(output, f, indent=2, default=str)
-    logger.info(f"\nRecommendations written to {out_path}")
+    output_fixtures = assign_weekly_picks(output_fixtures)
+    n_picks = sum(len(f.get("value_bets") or []) for f in output_fixtures)
+    logger.info(f"Weekly least-bad picks: {n_picks} Home/Away flag(s)")
+    _write_recommendations(output_fixtures, hist_df, strategy, data_health)
 
 
 if __name__ == "__main__":
