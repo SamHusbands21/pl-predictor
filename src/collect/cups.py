@@ -11,13 +11,12 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
-import requests
 
+from src.collect import fotmob_client
 from src.features.team_names import canonical_team_name
 
 logger = logging.getLogger(__name__)
@@ -25,7 +24,6 @@ logger = logging.getLogger(__name__)
 RAW_DIR = Path(__file__).parents[2] / "data" / "raw" / "cups"
 CACHE_PATH = RAW_DIR / "domestic_cups.json"
 
-FOTMOB_URL = "https://www.fotmob.com/api/data/leagues"
 # (code, fotmob league id, first season start year)
 COMPETITIONS = (
     ("FAC", 132, 2014),
@@ -35,10 +33,6 @@ COMPETITIONS = (
     ("UECL", 10216, 2021),
 )
 UEFA_CODES = {"UCL", "UEL", "UECL"}
-
-
-def _headers() -> dict:
-    return {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 
 def _season_label(year: int) -> str:
@@ -72,22 +66,16 @@ def _parse_matches(payload: dict, competition: str) -> list[dict]:
     return rows
 
 
-def _fetch_season(league_id: int, year: int) -> list[dict]:
-    try:
-        resp = requests.get(
-            FOTMOB_URL,
-            params={"id": league_id, "season": _season_label(year)},
-            headers=_headers(),
-            timeout=30,
-        )
-        if resp.status_code != 200:
-            logger.warning(f"  Fotmob cups {league_id} {year}: HTTP {resp.status_code}")
-            return []
-        data = resp.json()
-        return data if isinstance(data, dict) else []
-    except Exception as exc:
-        logger.warning(f"  Fotmob cups fetch failed id={league_id} {year}: {exc}")
-        return []
+def _fetch_season(league_id: int, year: int) -> dict:
+    data = fotmob_client.league(league_id, _season_label(year))
+    if not data:
+        logger.warning(f"  Fotmob cups {league_id} {year}: page unavailable")
+        return {}
+    selected = (data.get("details") or {}).get("selectedSeason")
+    if selected and selected != _season_label(year):
+        # FotMob serves the latest season when the requested one is unknown.
+        return {}
+    return data
 
 
 def download_all(force: bool = False) -> pd.DataFrame:
@@ -119,7 +107,6 @@ def download_all(force: bool = False) -> pd.DataFrame:
             if year not in refresh_years and cached:
                 continue
             payload = _fetch_season(league_id, year)
-            time.sleep(0.25)
             if not payload:
                 continue
             for row in _parse_matches(payload, code):

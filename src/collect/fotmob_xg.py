@@ -2,7 +2,12 @@
 FotMob team xG for finished PL matches — gap-fill when Understat is missing a match.
 
 FotMob xG comes from Opta's model (close to Understat's, not identical), so it is
-only used for matches Understat does not have. Unofficial API: best-effort.
+only used for matches Understat does not have. Data comes from FotMob's public
+pages (see fotmob_client): best-effort.
+
+Cache entries are keyed by FotMob match id and carry date/home/away, so when
+FotMob is unreachable the gap-fill still serves previously fetched xG instead
+of leaving those matches without xG.
 """
 
 from __future__ import annotations
@@ -13,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.collect.fotmob_squad import LEAGUE_URLS, MATCH_URLS, _get
+from src.collect import fotmob_client
 from src.features.team_names import canonical_team_name
 
 logger = logging.getLogger(__name__)
@@ -41,7 +46,7 @@ def _team(side: dict) -> str:
 
 
 def _match_xg(match_id: str) -> tuple[float, float] | None:
-    data = _get(MATCH_URLS, {"matchId": match_id})
+    data = fotmob_client.match_details(match_id)
     if not data:
         return None
     try:
@@ -59,9 +64,8 @@ def _match_xg(match_id: str) -> tuple[float, float] | None:
 
 
 def _finished_matches() -> list[dict]:
-    league = _get(LEAGUE_URLS, {"id": PL_LEAGUE_ID})
+    league = fotmob_client.league(PL_LEAGUE_ID)
     if not league:
-        logger.warning("  FotMob league data unavailable; no xG gap-fill.")
         return []
     matches = (league.get("fixtures") or {}).get("allMatches") or []
     out = []
@@ -74,6 +78,29 @@ def _finished_matches() -> list[dict]:
             "date": pd.to_datetime(status.get("utcTime")).tz_convert(None).normalize(),
             "home_team": _team(m.get("home") or {}),
             "away_team": _team(m.get("away") or {}),
+        })
+    return out
+
+
+def _meta(m: dict) -> dict:
+    return {
+        "date": pd.Timestamp(m["date"]).strftime("%Y-%m-%d"),
+        "home_team": m["home_team"],
+        "away_team": m["away_team"],
+    }
+
+
+def _cached_matches(cache: dict) -> list[dict]:
+    """Finished-match index rebuilt from cache entries that carry metadata."""
+    out = []
+    for mid, e in cache.items():
+        if not {"date", "home_team", "away_team"} <= e.keys():
+            continue
+        out.append({
+            "id": mid,
+            "date": pd.Timestamp(e["date"]).normalize(),
+            "home_team": e["home_team"],
+            "away_team": e["away_team"],
         })
     return out
 
@@ -101,12 +128,27 @@ def gap_fill_xg(played: pd.DataFrame, have: pd.DataFrame) -> pd.DataFrame:
     if not missing:
         return pd.DataFrame(columns=COLUMNS + ["xg_source"])
 
+    cache = _load_cache()
     finished = _finished_matches()
+    live = bool(finished)
+    backfilled = 0
+    if live:
+        # Backfill match metadata so these entries remain usable offline.
+        for m in finished:
+            entry = cache.get(m["id"])
+            if entry is not None and "date" not in entry:
+                entry.update(_meta(m))
+                backfilled += 1
+    else:
+        finished = _cached_matches(cache)
+        logger.warning(
+            "  FotMob league data unavailable; gap-filling from cached FotMob xG "
+            f"only ({len(finished)} cached matches)."
+        )
     by_pair = {}
     for m in finished:
         by_pair.setdefault((m["home_team"], m["away_team"]), []).append(m)
 
-    cache = _load_cache()
     rows, fetched = [], 0
     for date, home, away in missing:
         cands = [
@@ -117,20 +159,20 @@ def gap_fill_xg(played: pd.DataFrame, have: pd.DataFrame) -> pd.DataFrame:
             continue
         mid = cands[0]["id"]
         if mid not in cache:
-            xg = _match_xg(mid)
+            xg = _match_xg(mid) if live else None
             if xg is None:
                 continue
-            cache[mid] = {"xg_home": xg[0], "xg_away": xg[1]}
+            cache[mid] = {"xg_home": xg[0], "xg_away": xg[1], **_meta(cands[0])}
             fetched += 1
         rows.append({
             "date": date, "home_team": home, "away_team": away,
             "xg_home": cache[mid]["xg_home"], "xg_away": cache[mid]["xg_away"],
             "xg_source": "fotmob",
         })
-    if fetched:
+    if fetched or backfilled:
         _save_cache(cache)
     logger.info(
         f"  FotMob xG gap-fill: {len(rows)}/{len(missing)} missing matches filled "
-        f"({fetched} newly fetched)"
+        f"({fetched} newly fetched{'' if live else '; cache only'})"
     )
     return pd.DataFrame(rows, columns=COLUMNS + ["xg_source"])
